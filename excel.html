@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Excel 편집기</title>
+<meta name="claude:search" content="Excel(.xlsx) 통합문서를 브라우저에서 새로 만들거나 열어 칸 값과 수식을 고치고, 글꼴·색·배경·맞춤·표시 형식·병합·테두리를 바꾸고, 행과 열을 넣고 지운 뒤 다시 .xlsx로 저장하는 스프레드시트 편집기입니다. 시트 탭, 수식 입력줄, 찾아 바꾸기가 있는 엑셀 모양의 표 화면입니다.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-/STPF8BNjLvA+8inf+iPDzMF30xW2Lw+3JJ2tHm8xZk='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<style>
+/* VOICE: 조용하고 정확한 사무 도구. 장식 없이 종이와 글자에 집중.
+   IDEA: 책상 위에 놓인 A4 한 장과 그 위의 서식 막대 — 한글 프로그램의 축소판.
+   PICTURE: 문서 자체가 그림. 빈 상태에서는 모서리가 접힌 종이 한 장.
+   COLOUR/TYPE: 따뜻한 회색 책상, 흰 종이, 한글 파랑 강조. 본문 Noto Serif KR, UI Noto Sans KR.
+   LAYOUT: 위 막대(파일·저장) + 서식 막대, 왼쪽 도구판, 오른쪽 종이. 좁은 화면은 서식 막대 가로 스크롤, 도구판 접힘. */
+:root{color-scheme:light dark;--desk:light-dark(#d8d5cf,#16191d);--bar:light-dark(#ffffff,#1f242a);--paper:#ffffff;--pk:#1b1d21;--ink:light-dark(#1b1d21,#e6e8eb);--mute:light-dark(#62666d,#9aa1aa);--line:light-dark(#d4d1cb,#363c45);--acc:light-dark(#2458c6,#7fa6ff);--accbg:light-dark(#e7eefc,#1d2a45);--warn:light-dark(#b3261e,#ff8a80);--hl:#fff1a8}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--desk);color:var(--ink);font:16px/1.55 "Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+button{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--bar);cursor:pointer;white-space:nowrap}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button.pri{background:var(--acc);border-color:var(--acc);color:light-dark(#fff,#0d1526);font-weight:700}
+button:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+input[type=text],input[type=number]{width:100%;min-height:44px;font-size:16px;padding:8px 12px;border-radius:8px;border:1px solid var(--line);background:light-dark(#fff,#15191e)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+
+<style>
+.head{position:sticky;top:0;z-index:6;background:var(--bar);border-bottom:1px solid var(--line)}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px max(3vw,14px)}
+.top h1{font-size:18px;margin:0 8px 0 0;white-space:nowrap}
+.top .fn{flex:1 1 140px;color:var(--mute);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top .acts{display:flex;gap:8px;flex-wrap:wrap}
+.status{font-size:13px;color:var(--mute);white-space:nowrap}
+.apps{display:flex;gap:2px;background:var(--desk);border-radius:9px;padding:3px}
+.apps a{font-size:14px;color:var(--ink);text-decoration:none;padding:6px 10px;border-radius:7px;white-space:nowrap}
+.apps a[aria-current=page]{background:var(--bar);font-weight:700;box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.fmt{display:flex;align-items:center;gap:6px;padding:6px max(3vw,14px) 8px;overflow-x:auto;scrollbar-width:thin;border-top:1px solid var(--line)}
+.fmt>*{flex:none}
+.fmt select{min-height:40px;border-radius:8px;border:1px solid var(--line);background:var(--bar);padding:0 8px;font-size:15px}
+.fmt #fFace{width:132px}.fmt #fSize{width:72px}.fmt #fLine{width:86px}
+.fmt button{min-height:40px;min-width:40px;padding:0 10px;font-size:15px}
+.fmt button[aria-pressed=true]{background:var(--accbg);border-color:var(--acc);color:var(--acc)}
+.fmt .sep{width:1px;height:28px;background:var(--line);margin:0 4px}
+.fmt svg{width:18px;height:18px;display:block}
+.colorbtn{position:relative;display:inline-grid;place-items:center;width:40px;height:40px;border:1px solid var(--line);border-radius:8px;background:var(--bar);cursor:pointer;font-weight:700}
+.colorbtn input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+.colorbtn i{position:absolute;left:8px;right:8px;bottom:6px;height:4px;border-radius:2px;background:#000}
+.ctx{display:flex;gap:6px;align-items:center}
+.ctx b{font-size:13px;color:var(--mute);font-weight:500;margin-right:2px}
+.pop{position:fixed;z-index:9;background:var(--bar);border:1px solid var(--line);border-radius:12px;padding:14px;box-shadow:0 12px 32px rgba(0,0,0,.2);width:240px}
+.pop .g{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0 12px}
+.pop label{font-size:13px;color:var(--mute)}
+</style>
+</head>
+<body>
+<style>
+.wrapx{padding:12px max(2vw,10px) 0}
+.fbar{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.fbar .ref{width:92px;min-height:38px;font:600 14px/1 ui-monospace,Consolas,monospace;text-align:center;border:1px solid var(--line);border-radius:8px;background:var(--bar);display:grid;place-items:center}
+.fbar .fx{font:italic 600 15px Georgia,serif;color:var(--mute)}
+.fbar input{flex:1;min-height:38px;font:15px ui-monospace,Consolas,"Malgun Gothic",monospace;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:light-dark(#fff,#15191e)}
+.gridwrap{position:relative;overflow:auto;height:calc(100vh - 250px);min-height:320px;background:#fff;border:1px solid var(--line);border-radius:8px 8px 0 0;color:#111;color-scheme:light}
+table.grid{border-collapse:separate;border-spacing:0;table-layout:fixed;font:14.67px/1.25 "Malgun Gothic","Apple SD Gothic Neo",Calibri,sans-serif}
+.grid th{position:sticky;background:#f1f3f4;color:#444;font:500 12px "Malgun Gothic",sans-serif;border-right:1px solid #c8cbd0;border-bottom:1px solid #c8cbd0;z-index:2;user-select:none}
+.grid thead th{top:0;height:24px}
+.grid tbody th{left:0;width:46px;text-align:center;z-index:1}
+.grid thead th.corner{left:0;z-index:3}
+.grid thead th.on,.grid tbody th.on{background:#d3e3fd;color:#0b57d0}
+.grid td{border-right:1px solid #e2e3e3;border-bottom:1px solid #e2e3e3;padding:0 3px;white-space:nowrap;overflow:hidden;text-overflow:clip;vertical-align:bottom;cursor:cell;background-clip:padding-box}
+.grid td.wrap{white-space:pre-wrap;word-break:break-all}
+.grid td.sel{background-color:rgba(26,115,232,.12)!important}
+.grid td.act{outline:2px solid #1a73e8;outline-offset:-2px}
+.grid td.hit{background-color:#fff1a8!important}
+.editor{position:absolute;z-index:5;border:2px solid #1a73e8;padding:0 3px;font:inherit;background:#fff;color:#111;outline:none;box-shadow:0 2px 6px rgba(0,0,0,.2)}
+.tabs{display:flex;gap:2px;align-items:center;background:var(--bar);border:1px solid var(--line);border-top:0;border-radius:0 0 8px 8px;padding:4px;overflow-x:auto}
+.tabs button{min-height:34px;padding:0 14px;border:0;border-radius:6px;background:transparent;font-size:14px}
+.tabs button[aria-current=true]{background:var(--accbg);color:var(--acc);font-weight:700}
+.tabs input{width:140px;min-height:30px;font-size:14px;padding:2px 6px}
+.side2{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;padding:12px max(2vw,10px) 40px}
+.card{background:var(--bar);border:1px solid var(--line);border-radius:12px;padding:14px}
+.card h2{font-size:15px;margin:0 0 8px}.card .row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.card label{display:block;font-size:13px;color:var(--mute);margin:6px 0 4px}.card small{display:block;font-size:13px;color:var(--mute);margin-top:6px}
+.chk{display:flex!important;align-items:center;gap:8px;font-size:14px!important}
+.msg{font-size:14px;margin-top:8px}
+.empty{display:grid;place-items:center;text-align:center;gap:16px;padding:clamp(28px,6vw,70px) 16px;border:2px dashed transparent;border-radius:16px;margin:16px}
+.empty.over{border-color:var(--acc);background:var(--accbg)}
+.empty svg{width:min(220px,56vw);height:auto}.empty h2{font:700 clamp(22px,4vw,30px)/1.2 "Malgun Gothic",sans-serif;margin:0}
+.empty p{margin:0;color:var(--mute)}.empty .btns{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}.empty .err{color:var(--warn)}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bar);padding:12px 18px;border-radius:10px;font-size:14px;max-width:min(92vw,560px);box-shadow:0 8px 24px rgba(0,0,0,.25);z-index:10;display:none}
+.fmt #fNum{width:120px}
+.warnbar{margin:0 0 8px;padding:8px 12px;border-radius:8px;background:light-dark(#fff4e5,#3a2a12);color:light-dark(#7a4b00,#ffd28a);font-size:14px}
+</style>
+<header class="head">
+  <div class="top">
+    <h1>Excel 편집기</h1><nav class="apps" aria-label="편집기 종류"><a href="./">한글</a><a href="word.html">Word</a><a href="excel.html" aria-current="page">Excel</a></nav>
+    <span class="fn" id="fn">새로 만들거나 파일을 여세요</span>
+    <span class="status" id="status"></span>
+    <div class="acts">
+      <button id="newBtn">새 통합문서</button>
+      <button id="openBtn">열기</button>
+      <button id="saveBtn" class="pri" disabled>XLSX로 저장</button>
+    </div>
+    <input type="file" id="file" accept=".xlsx,.hwpx,.docx,.pptx" hidden>
+  </div>
+  <div class="fmt" id="fmt">
+    <select id="fFace" title="글꼴" aria-label="글꼴"></select>
+    <select id="fSize" title="글자 크기(pt)" aria-label="글자 크기"></select>
+    <button data-c="bold" title="굵게 (Ctrl+B)" aria-pressed="false"><b>가</b></button>
+    <button data-c="italic" title="기울임 (Ctrl+I)" aria-pressed="false"><i style="font-family:serif">가</i></button>
+    <button data-c="underline" title="밑줄 (Ctrl+U)" aria-pressed="false"><u>가</u></button>
+    <label class="colorbtn" title="글자색">가<i id="colorBar"></i><input type="color" id="fColor" value="#000000" aria-label="글자색"></label>
+    <label class="colorbtn" title="칸 배경색"><svg viewBox="0 0 18 18" width="18" height="18"><path d="M4 9l5-5 5 5-5 5z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><i id="fillBar" style="background:#ffff00"></i><input type="color" id="fFill" value="#ffff00" aria-label="칸 배경색"></label>
+    <button id="noFill" title="배경색 없애기">배경 없음</button>
+    <span class="sep"></span>
+    <button data-a="left" title="왼쪽 맞춤" aria-pressed="false"><svg viewBox="0 0 18 18"><path d="M2 3h14M2 7h9M2 11h14M2 15h9" stroke="currentColor" stroke-width="2"/></svg></button>
+    <button data-a="center" title="가운데 맞춤" aria-pressed="false"><svg viewBox="0 0 18 18"><path d="M2 3h14M4.5 7h9M2 11h14M4.5 15h9" stroke="currentColor" stroke-width="2"/></svg></button>
+    <button data-a="right" title="오른쪽 맞춤" aria-pressed="false"><svg viewBox="0 0 18 18"><path d="M2 3h14M7 7h9M2 11h14M7 15h9" stroke="currentColor" stroke-width="2"/></svg></button>
+    <button id="wrapBtn" title="자동 줄 바꿈" aria-pressed="false">줄 바꿈</button>
+    <select id="fNum" title="표시 형식" aria-label="표시 형식">
+      <option value="General">일반</option><option value="0">숫자 0</option><option value="#,##0">1,000</option><option value="#,##0.00">1,000.00</option>
+      <option value="0%">백분율 0%</option><option value="0.00%">백분율 0.00%</option><option value='"₩"#,##0'>₩ 통화</option>
+      <option value="yyyy-mm-dd">날짜 2026-12-09</option><option value='yyyy"년" m"월" d"일"'>날짜 2026년 12월 9일</option><option value="@">텍스트</option>
+    </select>
+    <span class="sep"></span>
+    <button id="mergeBtn" title="고른 칸 합치기 / 풀기">병합</button>
+    <button id="borderBtn" title="고른 칸에 테두리">테두리</button>
+    <span class="sep"></span>
+    <button data-op="rowIns" title="위에 행 삽입">행＋</button><button data-op="rowDel" title="행 삭제">행－</button>
+    <button data-op="colIns" title="왼쪽에 열 삽입">열＋</button><button data-op="colDel" title="열 삭제">열－</button>
+  </div>
+</header>
+<main id="main">
+  <div class="empty" id="empty">
+    <svg viewBox="0 0 220 170" aria-hidden="true"><ellipse cx="110" cy="160" rx="80" ry="7" fill="rgba(0,0,0,.12)"/><rect x="30" y="16" width="160" height="134" rx="6" fill="#fff" stroke="var(--line)" stroke-width="2"/><path d="M30 46h160M30 76h160M30 106h160M70 16v134M130 16v134" stroke="#d4d1cb" stroke-width="2"/><rect x="70" y="46" width="60" height="30" fill="none" stroke="#1a7f45" stroke-width="3"/><rect x="132" y="120" width="52" height="22" rx="5" fill="#1a7f45"/><text x="158" y="135" text-anchor="middle" font-size="11" font-weight="700" fill="#fff" font-family="sans-serif">XLSX</text></svg>
+    <h2>새 통합문서를 만들거나 Excel 파일을 끌어 놓으세요</h2>
+    <p>파일은 이 브라우저 안에서만 열리고 어디에도 올라가지 않습니다.</p>
+    <div class="btns"><button class="pri" id="newBtn2">새 통합문서 만들기</button><button id="openBtn2">Excel 파일 열기</button></div>
+    <p id="emptyMsg" class="err"></p>
+  </div>
+  <section class="wrapx" id="sheetArea" hidden>
+    <div class="warnbar" id="warn" hidden></div>
+    <div class="fbar"><span class="ref" id="ref">A1</span><span class="fx">fx</span><input id="fx" aria-label="수식 입력줄" autocomplete="off" spellcheck="false"></div>
+    <div class="gridwrap" id="gw"><table class="grid" id="grid"></table></div>
+    <div class="tabs" id="tabs"></div>
+  </section>
+  <section class="side2" id="side" hidden>
+    <section class="card">
+      <h2>찾아 바꾸기 (현재 시트)</h2>
+      <label for="fFind">찾을 말</label><input type="text" id="fFind" autocomplete="off">
+      <label for="fRep">바꿀 말</label><input type="text" id="fRep" autocomplete="off">
+      <div class="row"><button id="findBtn">찾기</button><button id="repBtn" class="pri">모두 바꾸기</button><button id="undoBtn" disabled>되돌리기</button></div>
+      <div class="msg" id="fMsg"></div>
+    </section>
+    <section class="card">
+      <h2>자리 채우기</h2>
+      <div id="phList"><small>칸 안의 <b>{{이름}}</b> 같은 자리를 찾아 입력칸을 만듭니다.</small></div>
+      <div class="row" id="phRow" hidden><button id="phBtn" class="pri">채우기</button><button id="phScan">다시 찾기</button></div>
+      <div class="msg" id="phMsg"></div>
+    </section>
+    <section class="card">
+      <h2>사용법</h2>
+      <small>칸을 누르고 바로 입력하면 내용이 바뀌고, 두 번 누르거나 F2를 누르면 이어서 고칩니다. Enter는 아래, Tab은 오른쪽으로 이동합니다. =SUM(A1:A5)처럼 =로 시작하면 수식입니다.</small>
+      <small>드래그하거나 Shift를 누른 채 눌러 여러 칸을 고른 뒤 서식 단추를 누릅니다. Ctrl+C/Ctrl+V로 다른 프로그램과 표를 주고받을 수 있습니다. 시트 이름은 두 번 눌러 바꿉니다.</small>
+      <small>차트·피벗 표·매크로가 있는 파일은 저장하면 그 부분이 빠질 수 있어, 열 때 알려 드립니다.</small>
+    </section>
+  </section>
+</main>
+<div class="toast" id="toast" role="status"></div>
+<script src="vendor/exceljs.min.js" integrity="sha384-Pqp51FUN2/qzfxZxBCtF0stpc9ONI6MYZpVqmo8m20SoaQCzf+arZvACkLkirlPz"></script>
+<script src="vendor/formula.min.js" integrity="sha384-FJLgcSv22yBatzXg+r6FWCdmXdeoRtVOoZeU1pcbZQb5iI8Ui3AIo5a9DvFSM0iQ"></script>
+<script>
+{
+const MYEXT='xlsx';
+const $=id=>document.getElementById(id);
+const el=(tag,cls)=>{const e=document.createElement(tag);if(cls)e.className=cls;return e};
+const FACES=['맑은 고딕','Calibri','Arial','돋움','굴림','바탕','나눔고딕','Times New Roman'];
+const SIZES=[8,9,10,11,12,14,16,18,20,24,28,36];
+const MAXR=3000,MAXC=200;
+let wb=null,ws=null,fname='',modified=false,undo=[],sel={r1:1,c1:1,r2:1,c2:1},act={r:1,c:1},editing=null,drag=false,dirtyCalc=false,cellMap=null,nRows=0,nCols=0;
+const dlP=(window.claude&&window.claude.use)?window.claude.use('downloads').catch(()=>null):Promise.resolve(null);
+function toast(t,ms=3200){const x=$('toast');x.textContent=t;x.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>x.style.display='none',ms)}
+function status(){$('status').textContent=wb?(modified?'저장 안 한 변경 있음':'변경 없음'):'';$('undoBtn').disabled=!undo.length}
+const colName=c=>{let s='';while(c>0){const m=(c-1)%26;s=String.fromCharCode(65+m)+s;c=(c-m-1)/26}return s};
+const addr=(r,c)=>colName(c)+r;
+function parseAddr(a){const m=/^\$?([A-Z]+)\$?(\d+)$/i.exec(a.trim());if(!m)return null;let c=0;for(const ch of m[1].toUpperCase())c=c*26+ch.charCodeAt(0)-64;return{r:+m[2],c}}
+
+/* ---------- 열기 ---------- */
+async function loadBuf(buf,name){
+  $('emptyMsg').textContent='';
+  try{
+    if(!window.ExcelJS)throw new Error('Excel 도구를 불러오지 못했습니다.');
+    const w=new ExcelJS.Workbook();
+    if(buf)await w.xlsx.load(buf);else w.addWorksheet('Sheet1');
+    if(!w.worksheets.length)w.addWorksheet('Sheet1');
+    let warn=[];
+    if(buf){try{const z=await JSZipLite(buf);if(z.some(f=>/^xl\/charts\//.test(f)))warn.push('차트');if(z.some(f=>/^xl\/pivot/.test(f)))warn.push('피벗 표');if(z.some(f=>/vbaProject/.test(f)))warn.push('매크로');if(z.some(f=>/^xl\/(drawings\/vmlDrawing|comments)/.test(f)))warn.push('메모')}catch(e){}}
+    $('warn').hidden=!warn.length;$('warn').textContent=warn.length?`이 파일에는 ${warn.join('·')}이(가) 있습니다. 화면에는 보이지 않고, 저장하면 빠질 수 있습니다. 원본 파일은 따로 보관해 두세요.`:'';
+    wb=w;fname=name;undo=[];modified=false;
+    w.calcProperties=Object.assign({},w.calcProperties,{fullCalcOnLoad:true});
+    showSheet(w.worksheets.find(s=>s.state!=='hidden'&&s.state!=='veryHidden')||w.worksheets[0]);
+    $('empty').hidden=true;$('sheetArea').hidden=false;$('side').hidden=false;$('fn').textContent=name;
+    document.querySelectorAll('#fmt button,#fmt select,#fmt input,#saveBtn').forEach(b=>b.disabled=false);
+    status();scanPh();
+  }catch(e){$('emptyMsg').textContent='열기 실패: '+(e.message||e);$('empty').hidden=false;$('sheetArea').hidden=true}
+}
+/* zip 목록만 읽기 (경고용) */
+async function JSZipLite(buf){
+  const u=new Uint8Array(buf),dv=new DataView(u.buffer,u.byteOffset,u.byteLength),out=[];
+  let i=u.length-22;while(i>=0&&dv.getUint32(i,true)!==0x06054b50)i--;if(i<0)return out;
+  let n=dv.getUint16(i+10,true),off=dv.getUint32(i+16,true);
+  for(let k=0;k<n&&off+46<=u.length;k++){const fl=dv.getUint16(off+28,true),el2=dv.getUint16(off+30,true),cl=dv.getUint16(off+32,true);out.push(new TextDecoder().decode(u.subarray(off+46,off+46+fl)));off+=46+fl+el2+cl}
+  return out;
+}
+function openFile(file){
+  if(!/\.xlsx$/i.test(file.name)){if(handoff(file))return;$('emptyMsg').textContent=/\.xls$/i.test(file.name)?'예전 XLS 형식은 열 수 없습니다. Excel에서 .xlsx로 저장한 뒤 열어 주세요.':'.xlsx 파일만 열 수 있습니다.';return}
+  file.arrayBuffer().then(b=>loadBuf(b,file.name));
+}
+function newDoc(){
+  if(modified&&!newDoc.armed){newDoc.armed=true;setTimeout(()=>newDoc.armed=false,4000);return toast('저장하지 않은 변경이 있습니다. 새로 만들려면 한 번 더 누르세요.')}
+  newDoc.armed=false;loadBuf(null,'새 통합문서.xlsx');
+}
+
+/* ---------- 값 표시 ---------- */
+function rawOf(cell){
+  const v=cell.value;
+  if(v==null)return'';
+  if(typeof v==='object'){
+    if(v instanceof Date)return v;
+    if('formula'in v||'sharedFormula'in v)return v.result!=null?(v.result.error||v.result):'';
+    if(v.richText)return v.richText.map(t=>t.text).join('');
+    if(v.text!=null)return v.text.richText?v.text.richText.map(t=>t.text).join(''):v.text;
+    if(v.error)return v.error;
+    return'';
+  }
+  return v;
+}
+function toSerial(d){return(d.getTime()-Date.UTC(1899,11,30))/864e5}
+function display(cell){
+  let v=rawOf(cell);const f=cell.numFmt||'General';
+  if(v instanceof Date){try{return SSF.format(f==='General'?'yyyy-mm-dd':f,toSerial(v))}catch(e){return v.toISOString().slice(0,10)}}
+  if(typeof v==='number'){try{return SSF.format(f,v)}catch(e){return String(v)}}
+  if(typeof v==='boolean')return v?'TRUE':'FALSE';
+  return String(v);
+}
+function editText(cell){
+  const v=cell.value;
+  if(v&&typeof v==='object'&&!(v instanceof Date)&&(v.formula||v.sharedFormula))return'='+(cell.formula||v.formula||'');
+  const r=rawOf(cell);
+  if(r instanceof Date){try{return SSF.format('yyyy-mm-dd',toSerial(r))}catch(e){return''}}
+  if(typeof r==='number'&&/%/.test(cell.numFmt||''))return(+(r*100).toPrecision(12))+'%';
+  return r===''?'':String(r);
+}
+
+/* ---------- 그리기 ---------- */
+const px=w=>Math.round((w||8.43)*7+5);
+const argb=c=>{const a=c&&(c.argb||'');return/^[0-9A-F]{8}$/i.test(a)?'#'+a.slice(2):(/^[0-9A-F]{6}$/i.test(a)?'#'+a:null)};
+const THEME=['#FFFFFF','#000000','#E7E6E6','#44546A','#4472C4','#ED7D31','#A5A5A5','#FFC000','#5B9BD5','#70AD47'];
+function colorOf(c){if(!c)return null;const a=argb(c);if(a)return a;if(c.theme!=null&&THEME[c.theme])return THEME[c.theme];return null}
+function bd(b){if(!b||!b.style)return'';const w=/medium/.test(b.style)?2:b.style==='thick'?3:b.style==='double'?3:1;const st=b.style==='double'?'double':/dot|hair/.test(b.style)?'dotted':/dash/.test(b.style)?'dashed':'solid';return`${w}px ${st} ${colorOf(b.color)||'#000'}`}
+function cellCss(cell){
+  const s=cell.style||{},f=s.font||{},a=s.alignment||{},fl=s.fill;let css='';
+  if(f.name)css+=`font-family:"${String(f.name).replace(/["'`;:{}()<>\\]/g,'')}","Malgun Gothic",sans-serif;`;
+  if(f.size)css+=`font-size:${(f.size*4/3).toFixed(1)}px;`;
+  if(f.bold)css+='font-weight:700;';if(f.italic)css+='font-style:italic;';
+  const dec=[];if(f.underline)dec.push('underline');if(f.strike)dec.push('line-through');if(dec.length)css+=`text-decoration:${dec.join(' ')};`;
+  const fc=colorOf(f.color);if(fc)css+=`color:${fc};`;
+  if(fl&&fl.type==='pattern'&&fl.pattern==='solid'){const c=colorOf(fl.fgColor);if(c)css+=`background-color:${c};`}
+  let h=a.horizontal;if(!h){const r=rawOf(cell);h=(typeof r==='number'||r instanceof Date)?'right':typeof r==='boolean'?'center':'left'}
+  css+=`text-align:${{centerContinuous:'center',fill:'left',distributed:'center',justify:'justify'}[h]||h};`;
+  css+=`vertical-align:${{top:'top',middle:'middle',center:'middle'}[a.vertical]||'bottom'};`;
+  if(a.indent)css+=`padding-left:${a.indent*9+3}px;`;
+  const b=s.border||{};
+  if(b.top)css+=`border-top:${bd(b.top)};`;if(b.bottom)css+=`border-bottom:${bd(b.bottom)};`;if(b.left)css+=`border-left:${bd(b.left)};`;if(b.right)css+=`border-right:${bd(b.right)};`;
+  return css;
+}
+function mergesOf(){
+  const out=[];const m=ws._merges||{};
+  for(const k of Object.keys(m)){const mm=m[k].model||m[k];if(mm&&mm.top)out.push({t:mm.top,l:mm.left,b:mm.bottom,r:mm.right})}
+  return out;
+}
+function showSheet(s){ws=s;sel={r1:1,c1:1,r2:1,c2:1};act={r:1,c:1};drawGrid();drawTabs();recalc();select(1,1,1,1)}
+function drawGrid(){
+  const g=$('grid');g.textContent='';cellMap=new Map();
+  nRows=Math.min(MAXR,Math.max(ws.rowCount+20,60));nCols=Math.min(MAXC,Math.max(ws.columnCount+5,26));
+  const cg=el('colgroup');const c0=el('col');c0.style.width='46px';cg.appendChild(c0);
+  for(let c=1;c<=nCols;c++){const col=ws.getColumn(c);const x=el('col');x.style.width=(col.hidden?0:px(col.width))+'px';cg.appendChild(x)}
+  g.appendChild(cg);
+  const th=el('thead'),hr=el('tr'),corner=el('th','corner');hr.appendChild(corner);
+  for(let c=1;c<=nCols;c++){const h=el('th');h.textContent=colName(c);h.dataset.c=c;hr.appendChild(h)}
+  th.appendChild(hr);g.appendChild(th);
+  const covered=new Set(),span={};
+  for(const m of mergesOf()){span[m.t+':'+m.l]=m;for(let r=m.t;r<=m.b;r++)for(let c=m.l;c<=m.r;c++)if(r!==m.t||c!==m.l)covered.add(r+':'+c)}
+  const tb=el('tbody');
+  for(let r=1;r<=nRows;r++){
+    const row=ws.getRow(r),tr=el('tr');
+    if(row.height)tr.style.height=(row.height*4/3).toFixed(1)+'px';else tr.style.height='20px';
+    if(row.hidden)tr.style.display='none';
+    const h=el('th');h.textContent=r;h.dataset.r=r;tr.appendChild(h);
+    for(let c=1;c<=nCols;c++){
+      if(covered.has(r+':'+c))continue;
+      const td=el('td');td.dataset.r=r;td.dataset.c=c;
+      const m=span[r+':'+c];if(m){td.rowSpan=m.b-m.t+1;td.colSpan=m.r-m.l+1}
+      paintCell(td,r,c);tr.appendChild(td);cellMap.set(r+':'+c,td);
+    }
+    tb.appendChild(tr);
+  }
+  g.appendChild(tb);
+  if(ws.rowCount>MAXR)toast(`행이 많아 처음 ${MAXR}행까지만 표시합니다. 나머지 행도 저장할 때 그대로 남습니다.`,6000);
+}
+function paintCell(td,r,c){
+  const cell=ws.getRow(r).getCell(c);
+  if(!cell.value&&!cell.style){td.textContent='';td.style.cssText='';return}
+  td.style.cssText=cellCss(cell);
+  td.classList.toggle('wrap',!!(cell.style&&cell.style.alignment&&cell.style.alignment.wrapText));
+  td.textContent=display(cell);
+}
+function repaint(r1,c1,r2,c2){for(let r=r1;r<=r2;r++)for(let c=c1;c<=c2;c++){const td=cellMap.get(r+':'+c);if(td)paintCell(td,r,c)}}
+function drawTabs(){
+  const t=$('tabs');t.textContent='';
+  wb.worksheets.forEach(s=>{
+    if(s.state==='veryHidden')return;
+    const b=el('button');b.textContent=s.name+(s.state==='hidden'?' (숨김)':'');b.setAttribute('aria-current',String(s===ws));
+    b.onclick=()=>{if(s!==ws){finishEdit(true);showSheet(s)}};
+    b.ondblclick=()=>{const i=el('input');i.value=s.name;b.replaceWith(i);i.focus();i.select();
+      const done=ok=>{const v=i.value.trim().replace(/[\\/?*\[\]:]/g,'').slice(0,31);if(ok&&v&&v!==s.name){if(wb.worksheets.some(x=>x!==s&&x.name===v))toast('같은 이름의 시트가 있습니다.');else{s.name=v;touch()}}drawTabs()};
+      i.onkeydown=e=>{if(e.key==='Enter')done(true);if(e.key==='Escape')done(false)};i.onblur=()=>done(true)};
+    t.appendChild(b);
+  });
+  const add=el('button');add.textContent='＋ 시트';add.title='새 시트 추가';
+  add.onclick=()=>{let n=wb.worksheets.length+1;while(wb.worksheets.some(x=>x.name==='Sheet'+n))n++;const s=wb.addWorksheet('Sheet'+n);touch();showSheet(s)};
+  t.appendChild(add);
+}
+
+/* ---------- 선택 ---------- */
+function norm(s){return{r1:Math.min(s.r1,s.r2),c1:Math.min(s.c1,s.c2),r2:Math.max(s.r1,s.r2),c2:Math.max(s.c1,s.c2)}}
+function mergeAt(r,c){return mergesOf().find(m=>r>=m.t&&r<=m.b&&c>=m.l&&c<=m.r)}
+function select(r1,c1,r2,c2,keepAct){
+  document.querySelectorAll('#grid .sel,#grid .act,#grid th.on').forEach(x=>x.classList.remove('sel','act','on'));
+  sel={r1,c1,r2,c2};const n=norm(sel);
+  if(!keepAct)act={r:r1,c:c1};
+  const m=mergeAt(act.r,act.c);if(m)act={r:m.t,c:m.l};
+  for(let r=n.r1;r<=n.r2;r++)for(let c=n.c1;c<=n.c2;c++){const td=cellMap.get(r+':'+c);if(td&&(n.r1!==n.r2||n.c1!==n.c2))td.classList.add('sel')}
+  const a=cellMap.get(act.r+':'+act.c);if(a){a.classList.add('act');ensureVisible(a)}
+  placeEd();
+  for(let c=n.c1;c<=n.c2;c++){const h=document.querySelector(`#grid thead th[data-c="${c}"]`);if(h)h.classList.add('on')}
+  for(let r=n.r1;r<=n.r2;r++){const h=document.querySelector(`#grid tbody th[data-r="${r}"]`);if(h)h.classList.add('on')}
+  $('ref').textContent=n.r1===n.r2&&n.c1===n.c2?addr(act.r,act.c):addr(n.r1,n.c1)+':'+addr(n.r2,n.c2);
+  if(!editing)$('fx').value=editText(ws.getRow(act.r).getCell(act.c));
+  syncBar();
+}
+function ensureVisible(td){
+  const gw=$('gw'),t=td.offsetTop,l=td.offsetLeft,H=24,Wd=46;
+  if(t-H<gw.scrollTop)gw.scrollTop=t-H;else if(t+td.offsetHeight>gw.scrollTop+gw.clientHeight)gw.scrollTop=t+td.offsetHeight-gw.clientHeight;
+  if(l-Wd<gw.scrollLeft)gw.scrollLeft=l-Wd;else if(l+td.offsetWidth>gw.scrollLeft+gw.clientWidth)gw.scrollLeft=l+td.offsetWidth-gw.clientWidth;
+}
+function syncBar(){
+  const cell=ws.getRow(act.r).getCell(act.c),s=cell.style||{},f=s.font||{},a=s.alignment||{};
+  fill($('fFace'),[...new Set([...FACES,f.name||'맑은 고딕'])],f.name||'맑은 고딕',x=>x);
+  fill($('fSize'),[...new Set([...SIZES,f.size||11])].sort((x,y)=>x-y),f.size||11,x=>x+'pt');
+  for(const b of document.querySelectorAll('[data-c]'))b.setAttribute('aria-pressed',String(!!f[b.dataset.c]));
+  for(const b of document.querySelectorAll('[data-a]'))b.setAttribute('aria-pressed',String(a.horizontal===b.dataset.a));
+  $('wrapBtn').setAttribute('aria-pressed',String(!!a.wrapText));
+  const nf=cell.numFmt||'General',o=[...$('fNum').options].find(x=>x.value===nf);
+  if(!o){const x=el('option');x.value=nf;x.textContent=nf.slice(0,20);$('fNum').appendChild(x)}$('fNum').value=nf;
+  const fc=colorOf(f.color)||'#000000';$('fColor').value=fc;$('colorBar').style.background=fc;
+}
+function fill(s,vals,cur,fmt){const key=vals.join('|');if(s._key!==key){s.textContent='';for(const v of vals){const o=el('option');o.value=v;o.textContent=fmt(v);s.appendChild(o)}s._key=key}s.value=String(cur)}
+
+/* ---------- 입력 ---------- */
+function touch(){modified=true;status()}
+function parseInput(t,cell){
+  if(t==='')return null;
+  if(t.startsWith('=')&&t.length>1)return{formula:t.slice(1).replace(/^=+/,'')};
+  if(/^[-+]?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$/.test(t))return+t.replace(/,/g,'');
+  if(/^[-+]?\d*\.?\d+%$/.test(t)){if(!/%/.test(cell.numFmt||''))cell.numFmt='0%';return+t.slice(0,-1)/100}
+  if(/^\d{4}-\d{1,2}-\d{1,2}$/.test(t)){const[y,m,d]=t.split('-').map(Number);if(!cell.numFmt||cell.numFmt==='General')cell.numFmt='yyyy-mm-dd';return new Date(Date.UTC(y,m-1,d))}
+  if(/^(true|false)$/i.test(t))return/^true$/i.test(t);
+  return t;
+}
+function setCell(r,c,text,log){
+  const cell=ws.getRow(r).getCell(c);
+  log.push({r,c,v:cell.value,f:cell.numFmt});
+  cell.value=parseInput(text,cell);
+}
+const ed=el('textarea','editor');ed.rows=1;ed.spellcheck=false;ed.setAttribute('aria-label','칸 입력');ed.autocapitalize='off';
+function placeEd(){
+  const td=cellMap&&cellMap.get(act.r+':'+act.c),gw=$('gw');if(!td)return;
+  if(ed.parentNode!==gw)gw.appendChild(ed);
+  ed.style.left=td.offsetLeft+'px';ed.style.top=td.offsetTop+'px';
+  ed.style.width=td.offsetWidth+'px';ed.style.height=Math.max(td.offsetHeight,22)+'px';ed.style.font=getComputedStyle(td).font;
+  if(!editing){ed.style.opacity='0';ed.style.pointerEvents='none';ed.value=''}
+  if(document.activeElement!==ed&&document.activeElement!==$('fx')&&!(document.activeElement&&document.activeElement.closest&&document.activeElement.closest('.fmt,.card,.tabs,.top')))ed.focus({preventScroll:true});
+}
+function startEdit(initial){
+  if(editing)return;editing=true;
+  if(initial!=null)ed.value=initial;else ed.value=editText(ws.getRow(act.r).getCell(act.c));
+  ed.style.opacity='1';ed.style.pointerEvents='auto';ed.focus({preventScroll:true});
+  const n=ed.value.length;try{ed.setSelectionRange(n,n)}catch(e){}
+  $('fx').value=ed.value;
+}
+function finishEdit(ok,valueOverride){
+  if(!editing&&valueOverride==null)return;
+  const v=valueOverride!=null?valueOverride:ed.value;
+  editing=false;ed.value='';ed.style.opacity='0';ed.style.pointerEvents='none';ed.style.width='';
+  if(ok){
+    const cell=ws.getRow(act.r).getCell(act.c);
+    if(v!==editText(cell)){const log=[];setCell(act.r,act.c,v,log);undo.push(log);recalc();touch()}
+  }
+  select(sel.r1,sel.c1,sel.r2,sel.c2,true);
+}
+function move(dr,dc,extend){
+  let r=Math.max(1,Math.min(nRows,act.r+dr)),c=Math.max(1,Math.min(nCols,act.c+dc));
+  const m=mergeAt(act.r,act.c);if(m){if(dr>0)r=Math.min(nRows,m.b+1);if(dc>0)c=Math.min(nCols,m.r+1)}
+  if(extend){select(sel.r1,sel.c1,r,c,true);act={r,c};return}
+  act={r,c};select(r,c,r,c);
+}
+
+/* ---------- 수식 계산 ---------- */
+let parser=null;
+function evalCell(r,c){const v=rawOf(ws.getRow(r).getCell(c));return v instanceof Date?toSerial(v):v===''?null:v}
+function recalc(){
+  if(!window.formulaParser)return;
+  if(!parser){
+    parser=new formulaParser.Parser();
+    parser.on('callCellValue',(co,done)=>done(evalCell(co.row.index+1,co.column.index+1)));
+    parser.on('callRangeValue',(a,b,done)=>{const out=[];for(let r=a.row.index;r<=b.row.index;r++){const row=[];for(let c=a.column.index;c<=b.column.index;c++)row.push(evalCell(r+1,c+1));out.push(row)}done(out)});
+  }
+  const cells=[];
+  ws.eachRow({includeEmpty:false},row=>row.eachCell({includeEmpty:false},cell=>{const v=cell.value;if(v&&typeof v==='object'&&(v.formula||v.sharedFormula))cells.push(cell)}));
+  for(let pass=0;pass<6;pass++){
+    let changed=false;
+    for(const cell of cells){
+      const f=cell.formula||cell.value.formula;if(!f||/!|\[/.test(f))continue;
+      const out=parser.parse(f);const old=cell.value.result;
+      if(out.error&&old!=null&&!(old&&old.error))continue;
+      const res=out.error?{error:out.error}:out.result;
+      if(JSON.stringify(old)!==JSON.stringify(res)){
+        if(cell.value.sharedFormula)cell.value={formula:f,result:res};else cell.value={formula:cell.value.formula,result:res};
+        changed=true;
+      }
+    }
+    if(!changed)break;
+  }
+  repaint(1,1,Math.min(nRows,ws.rowCount+1),Math.min(nCols,ws.columnCount+1));
+}
+
+/* ---------- 서식 ---------- */
+function eachSel(fn){const n=norm(sel);for(let r=n.r1;r<=n.r2;r++)for(let c=n.c1;c<=n.c2;c++)fn(ws.getRow(r).getCell(c),r,c)}
+function styleSel(fn){const log=[];eachSel((cell,r,c)=>{log.push({r,c,style:JSON.parse(JSON.stringify(cell.style||{}))});const s=JSON.parse(JSON.stringify(cell.style||{}));fn(s,cell);cell.style=s});undo.push(log);const n=norm(sel);repaint(n.r1,n.c1,n.r2,n.c2);select(sel.r1,sel.c1,sel.r2,sel.c2,true);touch()}
+function setFont(k,v){styleSel(s=>{s.font=Object.assign({},s.font||{},{[k]:v})})}
+function toggle(k){const f=(ws.getRow(act.r).getCell(act.c).style||{}).font||{};setFont(k,!f[k])}
+
+/* ---------- 행·열·병합 ---------- */
+function rowcol(op){
+  finishEdit(true);const n=norm(sel);
+  const hasF=wb.worksheets.some(s=>{let f=false;s.eachRow(r=>r.eachCell(c=>{const v=c.value;if(v&&typeof v==='object'&&(v.formula||v.sharedFormula))f=true}));return f});
+  if(op==='rowIns')ws.spliceRows(n.r1,0,[]);
+  else if(op==='rowDel')ws.spliceRows(n.r1,n.r2-n.r1+1);
+  else if(op==='colIns')ws.spliceColumns(n.c1,0,[]);
+  else if(op==='colDel')ws.spliceColumns(n.c1,n.c2-n.c1+1);
+  undo=[];drawGrid();select(n.r1,n.c1,n.r1,n.c1);touch();
+  if(hasF)toast('행·열을 넣거나 지워도 수식 안의 칸 주소는 자동으로 바뀌지 않습니다. 수식을 확인해 주세요.',6000);
+}
+function toggleMerge(){
+  const n=norm(sel),m=mergeAt(act.r,act.c);
+  if(m&&n.r1===n.r2&&n.c1===n.c2||m&&m.t===n.r1&&m.l===n.c1&&m.b===n.r2&&m.r===n.c2){ws.unMergeCells(m.t,m.l,m.b,m.r)}
+  else{if(n.r1===n.r2&&n.c1===n.c2)return toast('합칠 칸을 두 칸 이상 고르세요.');
+    try{ws.mergeCells(n.r1,n.c1,n.r2,n.c2)}catch(e){return toast('이미 합쳐진 칸과 겹쳐서 합칠 수 없습니다.')}}
+  undo=[];drawGrid();select(n.r1,n.c1,n.r1,n.c1);touch();
+}
+
+/* ---------- 복사·붙여넣기 ---------- */
+function copySel(e){
+  const n=norm(sel),rows=[];for(let r=n.r1;r<=n.r2;r++){const row=[];for(let c=n.c1;c<=n.c2;c++)row.push(display(ws.getRow(r).getCell(c)).replace(/[\t\n]/g,' '));rows.push(row.join('\t'))}
+  e.clipboardData.setData('text/plain',rows.join('\n'));e.preventDefault();
+}
+function pasteSel(e){
+  const t=e.clipboardData.getData('text/plain');if(!t)return;e.preventDefault();
+  const rows=t.replace(/\r/g,'').replace(/\n$/,'').split('\n').map(r=>r.split('\t'));
+  const log=[];rows.forEach((row,i)=>row.forEach((v,j)=>{const r=act.r+i,c=act.c+j;if(r<=MAXR&&c<=MAXC)setCell(r,c,v,log)}));
+  undo.push(log);recalc();
+  if(act.r+rows.length>nRows||act.c+rows[0].length>nCols)drawGrid();
+  select(act.r,act.c,act.r+rows.length-1,act.c+Math.max(...rows.map(r=>r.length))-1);touch();
+}
+
+/* ---------- 찾기·자리 채우기 ---------- */
+function strCells(){const out=[];ws.eachRow({includeEmpty:false},row=>row.eachCell({includeEmpty:false},cell=>{const v=cell.value;if(typeof v==='string'||(v&&v.richText))out.push(cell)}));return out}
+const esc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+function doFind(){
+  document.querySelectorAll('#grid td.hit').forEach(t=>t.classList.remove('hit'));
+  const q=$('fFind').value;if(!q)return;let n=0,first=null;
+  ws.eachRow({includeEmpty:false},row=>row.eachCell({includeEmpty:false},cell=>{if(display(cell).toLowerCase().includes(q.toLowerCase())){n++;const td=cellMap.get(cell.row+':'+cell.col);if(td){td.classList.add('hit');first=first||td}}}));
+  $('fMsg').textContent=n?`${n}칸 찾았습니다. (노란색 표시)`:'찾는 말이 없습니다.';if(first)ensureVisible(first);
+}
+function replaceAll(re,fn){
+  const log=[];let n=0;
+  for(const cell of strCells()){const s=rawOf(cell);const ns=s.replace(re,(...a)=>{n++;return fn(a)});if(ns!==s){log.push({r:cell.row,c:cell.col,v:cell.value,f:cell.numFmt});cell.value=ns}}
+  if(log.length){undo.push(log);recalc();touch()}return n;
+}
+function doReplace(){const q=$('fFind').value;if(!q)return;const n=replaceAll(new RegExp(esc(q),'gi'),()=>$('fRep').value);$('fMsg').textContent=n?`${n}곳 바꿨습니다.`:'바꿀 곳이 없습니다.'}
+const PH=/\{\{\s*([^{}]+?)\s*\}\}/g;
+function scanPh(){
+  if(!wb)return;const keys=new Set();for(const s of wb.worksheets)s.eachRow({includeEmpty:false},row=>row.eachCell({includeEmpty:false},cell=>{const v=rawOf(cell);if(typeof v==='string')for(const m of v.matchAll(PH))keys.add(m[1])}));
+  const box=$('phList');box.textContent='';
+  if(!keys.size){const s=el('small');s.textContent='채울 자리({{이름}} 형태)가 없습니다.';box.appendChild(s);$('phRow').hidden=false;return}
+  [...keys].forEach((k,i)=>{const l=el('label'),inp=el('input');l.textContent=k;l.htmlFor='ph'+i;inp.type='text';inp.id='ph'+i;inp.dataset.key=k;inp.autocomplete='off';box.append(l,inp)});
+  $('phRow').hidden=false;
+}
+function fillPh(){
+  const vals={};document.querySelectorAll('#phList input').forEach(i=>{if(i.value!=='')vals[i.dataset.key]=i.value});
+  if(!Object.keys(vals).length)return $('phMsg').textContent='채울 값을 입력해 주세요.';
+  let n=0;const cur=ws;for(const s of wb.worksheets){ws=s;n+=replaceAll(PH,a=>a[1]in vals?vals[a[1]]:a[0])}ws=cur;
+  repaint(1,1,nRows,nCols);$('phMsg').textContent=n?`${n}곳 채웠습니다.`:'채울 곳이 없습니다.';scanPh();
+}
+function doUndo(){
+  const log=undo.pop();if(!log)return;
+  for(let i=log.length-1;i>=0;i--){const x=log[i],cell=ws.getRow(x.r).getCell(x.c);if('style'in x)cell.style=x.style;else{cell.value=x.v;cell.numFmt=x.f}}
+  recalc();select(sel.r1,sel.c1,sel.r2,sel.c2,true);status();toast('되돌렸습니다.');
+}
+
+/* ---------- 저장 ---------- */
+async function save(){
+  finishEdit(true);$('saveBtn').disabled=true;
+  try{
+    const buf=await wb.xlsx.writeBuffer();
+    const blob=new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+    const name=fname==='새 통합문서.xlsx'?fname:fname.replace(/\.xlsx$/i,'')+'_수정.xlsx';
+    await deliver(blob,name);
+  }catch(e){toast('저장 실패: '+(e.message||e),6000)}
+  $('saveBtn').disabled=false;status();
+}
+
+/* ---------- 이벤트 ---------- */
+document.querySelectorAll('#fmt button,#fmt select,#fmt input').forEach(b=>b.disabled=true);
+const pick=()=>$('file').click();
+$('openBtn').onclick=pick;$('openBtn2').onclick=pick;$('newBtn').onclick=newDoc;$('newBtn2').onclick=newDoc;
+$('file').onchange=e=>{const f=e.target.files[0];if(f)openFile(f);e.target.value=''};
+takeHandoff(openFile);
+$('saveBtn').onclick=save;$('undoBtn').onclick=doUndo;$('findBtn').onclick=doFind;$('repBtn').onclick=doReplace;
+$('fFind').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();doFind()}};
+$('phBtn').onclick=fillPh;$('phScan').onclick=()=>{scanPh();$('phMsg').textContent=''};
+const fmt=$('fmt');
+fmt.addEventListener('pointerdown',e=>{if(e.target.closest('button'))e.preventDefault()});
+fmt.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b||b.disabled||!ws)return;finishEdit(true);
+  if(b.dataset.c)toggle(b.dataset.c);
+  else if(b.dataset.a)styleSel(s=>{s.alignment=Object.assign({},s.alignment||{},{horizontal:b.dataset.a})});
+  else if(b.dataset.op)rowcol(b.dataset.op);
+  else if(b.id==='wrapBtn'){const w=!((ws.getRow(act.r).getCell(act.c).style||{}).alignment||{}).wrapText;styleSel(s=>{s.alignment=Object.assign({},s.alignment||{},{wrapText:w})})}
+  else if(b.id==='mergeBtn')toggleMerge();
+  else if(b.id==='noFill')styleSel(s=>{delete s.fill});
+  else if(b.id==='borderBtn'){const x={style:'thin',color:{argb:'FF000000'}};styleSel(s=>{s.border={top:x,left:x,bottom:x,right:x}})}
+});
+$('fFace').onchange=e=>setFont('name',e.target.value);
+$('fSize').onchange=e=>setFont('size',+e.target.value);
+$('fColor').oninput=e=>{$('colorBar').style.background=e.target.value};
+$('fColor').onchange=e=>setFont('color',{argb:'FF'+e.target.value.slice(1).toUpperCase()});
+$('fFill').oninput=e=>{$('fillBar').style.background=e.target.value};
+$('fFill').onchange=e=>styleSel(s=>{s.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF'+e.target.value.slice(1).toUpperCase()}}});
+$('fNum').onchange=e=>{const v=e.target.value;styleSel((s,cell)=>{s.numFmt=v})};
+const gw=$('gw');
+gw.addEventListener('pointerdown',e=>{
+  const td=e.target.closest('td'),th=e.target.closest('th');
+  if(e.target===editing)return;
+  if(td){finishEdit(true);const r=+td.dataset.r,c=+td.dataset.c;if(e.shiftKey)select(sel.r1,sel.c1,r,c,true);else select(r,c,r,c);drag=true;e.preventDefault();ed.focus({preventScroll:true})}
+  else if(th){finishEdit(true);if(th.dataset.c){const c=+th.dataset.c;select(1,c,nRows,c);act={r:1,c}}else if(th.dataset.r){const r=+th.dataset.r;select(r,1,r,nCols);act={r,c:1}}e.preventDefault();ed.focus({preventScroll:true})}
+});
+gw.addEventListener('pointerover',e=>{if(!drag)return;const td=e.target.closest('td');if(td)select(sel.r1,sel.c1,+td.dataset.r,+td.dataset.c,true)});
+window.addEventListener('pointerup',()=>{drag=false});
+gw.addEventListener('dblclick',e=>{if(e.target.closest('td')){e.preventDefault();startEdit()}});
+ed.addEventListener('keydown',e=>{
+  if(!ws||e.isComposing||e.keyCode===229)return;
+  const k=e.key,ctrl=e.ctrlKey||e.metaKey;
+  if(editing){
+    if(k==='Enter'&&!e.altKey){e.preventDefault();finishEdit(true);move(e.shiftKey?-1:1,0)}
+    else if(k==='Enter'&&e.altKey){e.preventDefault();const p=ed.selectionStart;ed.value=ed.value.slice(0,p)+'\n'+ed.value.slice(ed.selectionEnd);ed.selectionStart=ed.selectionEnd=p+1}
+    else if(k==='Tab'){e.preventDefault();finishEdit(true);move(0,e.shiftKey?-1:1)}
+    else if(k==='Escape'){e.preventDefault();finishEdit(false)}
+    return;
+  }
+  if(ctrl&&/^[biu]$/i.test(k)){e.preventDefault();toggle({b:'bold',i:'italic',u:'underline'}[k.toLowerCase()]);return}
+  if(ctrl&&/^z$/i.test(k)){e.preventDefault();doUndo();return}
+  if(ctrl)return;
+  const mv={ArrowUp:[-1,0],ArrowDown:[1,0],ArrowLeft:[0,-1],ArrowRight:[0,1]}[k];
+  if(mv){e.preventDefault();move(mv[0],mv[1],e.shiftKey);return}
+  if(k==='Enter'){e.preventDefault();move(e.shiftKey?-1:1,0);return}
+  if(k==='Tab'){e.preventDefault();move(0,e.shiftKey?-1:1);return}
+  if(k==='F2'){e.preventDefault();startEdit();return}
+  if(k==='Delete'||k==='Backspace'){e.preventDefault();const log=[];eachSel((cell,r,c)=>{if(cell.value!=null){log.push({r,c,v:cell.value,f:cell.numFmt});cell.value=null}});if(log.length){undo.push(log);recalc();touch()}const n=norm(sel);repaint(n.r1,n.c1,n.r2,n.c2);select(sel.r1,sel.c1,sel.r2,sel.c2,true);return}
+});
+ed.addEventListener('compositionstart',()=>{if(!editing){editing=true;ed.style.opacity='1';ed.style.pointerEvents='auto'}});
+ed.addEventListener('input',()=>{if(!editing){editing=true;ed.style.opacity='1';ed.style.pointerEvents='auto'}$('fx').value=ed.value;ed.style.width=Math.max(parseFloat(ed.style.width)||0,ed.scrollWidth+4)+'px'});
+ed.addEventListener('copy',e=>{if(!editing)copySel(e)});
+ed.addEventListener('paste',e=>{if(!editing)pasteSel(e)});
+$('fx').addEventListener('keydown',e=>{if(e.isComposing)return;if(e.key==='Enter'){e.preventDefault();finishEdit(true,$('fx').value);move(1,0);ed.focus()}if(e.key==='Escape'){$('fx').value=editText(ws.getRow(act.r).getCell(act.c));ed.focus()}});
+const empty=$('empty');
+['dragenter','dragover'].forEach(t=>window.addEventListener(t,e=>{if(e.dataTransfer&&[...e.dataTransfer.types].includes('Files')){e.preventDefault();empty.classList.add('over')}}));
+['dragleave','drop'].forEach(t=>window.addEventListener(t,()=>empty.classList.remove('over')));
+window.addEventListener('drop',e=>{const f=e.dataTransfer&&e.dataTransfer.files[0];if(f){e.preventDefault();openFile(f)}});
+window.addEventListener('beforeunload',e=>{if(modified){e.preventDefault();e.returnValue=''}});
+const PAGES={hwpx:'./',docx:'word.html',xlsx:'excel.html',pptx:'ppt.html'};
+function idb(){return new Promise((ok,no)=>{const r=indexedDB.open('hedit',1);r.onupgradeneeded=()=>r.result.createObjectStore('h');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
+async function idbPut(k,v){const d=await idb();return new Promise((ok,no)=>{const t=d.transaction('h','readwrite');t.objectStore('h').put(v,k);t.oncomplete=()=>ok();t.onerror=()=>no(t.error)})}
+async function idbTake(k){const d=await idb();return new Promise((ok,no)=>{const t=d.transaction('h','readwrite'),s=t.objectStore('h'),g=s.get(k);g.onsuccess=()=>{s.delete(k);ok(g.result)};t.onerror=()=>no(t.error)})}
+function handoff(file){
+  const ext=(file.name.split('.').pop()||'').toLowerCase(),pg=PAGES[ext];
+  if(!pg||ext===MYEXT)return false;
+  try{idbPut('file',{name:file.name,blob:file,t:Date.now()}).then(()=>{location.href=pg}).catch(()=>toast('이 파일은 위쪽의 다른 편집기 메뉴에서 열어 주세요.'))}catch(e){return false}
+  toast('맞는 편집기로 이동합니다…');return true;
+}
+function takeHandoff(open){try{idbTake('file').then(v=>{if(v&&v.blob&&Date.now()-v.t<120000)open(new File([v.blob],v.name))}).catch(()=>{})}catch(e){}}
+async function deliver(blob,name){
+  const dl=await Promise.race([dlP,new Promise(r=>setTimeout(()=>r(null),4000))]);
+  if(dl){
+    try{await dl.save({filename:name,data:blob});modified=false;toast('저장했습니다: '+name)}
+    catch(e){
+      if(e&&(e.code==='rejected_extension'||e.code==='extension_not_enabled')){
+        try{await dl.save({filename:name+'.zip',data:blob});modified=false;toast('"'+name+'.zip"으로 저장했습니다. 파일 이름 끝의 .zip을 지우면 열립니다.',9000)}
+        catch(e2){toast(e2&&e2.code==='declined'?'저장을 취소했습니다.':'저장하지 못했습니다: '+(e2&&e2.message||e2))}
+      }else toast(e&&e.code==='declined'?'저장을 취소했습니다.':'저장하지 못했습니다: '+(e&&e.message||e));
+    }
+  }else{
+    const a=el('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href),5000);modified=false;toast('내려받기를 시작했습니다: '+name);
+  }
+}
+}
+</script>
+</body>
+</html>
