@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>문서 편집기</title>
 <meta name="claude:search" content="Excel(.xlsx) 통합문서를 브라우저에서 새로 만들거나 열어 칸 값과 수식을 고치고, 글꼴·색·배경·맞춤·표시 형식·병합·테두리를 바꾸고, 행과 열을 넣고 지운 뒤 다시 .xlsx로 저장하는 스프레드시트 편집기입니다. 시트 탭, 수식 입력줄, 찾아 바꾸기가 있는 엑셀 모양의 표 화면입니다.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-kM7rAg2H1z1gYQI0Vj3oVhwikpMt46BnvM8uDA+IR/8='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-Mxtp1gTBSdUGy8XP3CIIukhnlV0mhfdUy19YB6adbm4='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <style>
 /* VOICE: 조용하고 정확한 사무 도구. 장식 없이 종이와 글자에 집중.
@@ -95,7 +95,7 @@ table.grid{border-collapse:separate;border-spacing:0;table-layout:fixed;font:14.
 </style>
 <header class="head">
   <div class="top">
-    <h1>문서 편집기</h1><nav class="apps" aria-label="편집기 종류"><a href="./">한글</a><a href="word.html">Word</a><a href="excel.html" aria-current="page">Excel</a><a href="ppt.html">PowerPoint</a></nav>
+    <h1>문서 편집기</h1><nav class="apps" aria-label="편집기 종류"><a href="./">한글</a><a href="word.html">Word</a><a href="excel.html" aria-current="page">Excel</a><a href="ppt.html">PowerPoint</a><a href="pdf.html">PDF</a></nav>
     <span class="fn" id="fn">새로 만들거나 파일을 여세요</span>
     <span class="status" id="status"></span>
     <div class="acts">
@@ -540,7 +540,7 @@ async function save(){
   $('saveBtn').disabled=false;status();
 }
 
-const PAGES={hwpx:'./',docx:'word.html',xlsx:'excel.html',pptx:'ppt.html'};
+const PAGES={hwpx:'./',docx:'word.html',xlsx:'excel.html',pptx:'ppt.html',pdf:'pdf.html'};
 function idb(){return new Promise((ok,no)=>{const r=indexedDB.open('hedit',1);r.onupgradeneeded=()=>r.result.createObjectStore('h');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
 async function idbPut(k,v){const d=await idb();return new Promise((ok,no)=>{const t=d.transaction('h','readwrite');t.objectStore('h').put(v,k);t.oncomplete=()=>ok();t.onerror=()=>no(t.error)})}
 async function idbTake(k){const d=await idb();return new Promise((ok,no)=>{const t=d.transaction('h','readwrite'),s=t.objectStore('h'),g=s.get(k);g.onsuccess=()=>{s.delete(k);ok(g.result)};t.onerror=()=>no(t.error)})}
@@ -551,7 +551,7 @@ function handoff(file){
   toast('맞는 편집기로 이동합니다…');return true;
 }
 function takeHandoff(open){try{idbTake('file').then(v=>{if(v&&v.blob&&Date.now()-v.t<120000)open(new File([v.blob],v.name))}).catch(()=>{})}catch(e){}}
-const DOCX=/\.(hwpx|docx|xlsx|pptx)$/i;
+const DOCX=/\.(hwpx|docx|xlsx|pptx|pdf)$/i;
 async function sniff(z){
   const mt=z.file('mimetype');if(mt&&/hwp\+zip/.test(await mt.async('string')))return'hwpx';
   const ct=z.file('[Content_Types].xml');if(!ct)return null;const t=await ct.async('string');
@@ -579,7 +579,7 @@ async function flushDraft(force){
   if(!draftDirty&&!force)return true;
   if(draftBusy||!draftReady()){if(force)return false;clearTimeout(draftT);draftT=setTimeout(flushDraft,1200);return false}
   draftBusy=true;let ok=false;
-  try{if(!draftId)newSession();const r=await packDraft();if(r){await idbPut('d:'+draftId,{id:draftId,ext:MYEXT,name:r.name,blob:r.blob,t:Date.now()});draftDirty=false;draftAt=hhmm(Date.now());ok=true}}
+  try{if(!draftId)newSession();const r=await packDraft();if(r){await idbPut('d:'+draftId,{id:draftId,ext:MYEXT,name:r.name,blob:r.blob,meta:r.meta||null,t:Date.now()});draftDirty=false;draftAt=hhmm(Date.now());ok=true}}
   catch(e){toast('임시 저장에 실패했습니다: '+(e.message||e))}
   draftBusy=false;status();return ok;
 }
@@ -593,7 +593,7 @@ async function myDrafts(){
 }
 async function openDraft(d){
   if(draftDirty)await flushDraft(true);
-  await restoreFn(d.blob,d.name);draftId=d.id;modified=true;draftDirty=false;draftAt=hhmm(d.t);status();
+  await restoreFn(d.blob,d.name,d.meta);draftId=d.id;modified=true;draftDirty=false;draftAt=hhmm(d.t);status();
 }
 async function startup(open,restore){
   restoreFn=restore;armTimer();
