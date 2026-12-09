@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Excel 편집기</title>
 <meta name="claude:search" content="Excel(.xlsx) 통합문서를 브라우저에서 새로 만들거나 열어 칸 값과 수식을 고치고, 글꼴·색·배경·맞춤·표시 형식·병합·테두리를 바꾸고, 행과 열을 넣고 지운 뒤 다시 .xlsx로 저장하는 스프레드시트 편집기입니다. 시트 탭, 수식 입력줄, 찾아 바꾸기가 있는 엑셀 모양의 표 화면입니다.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-/STPF8BNjLvA+8inf+iPDzMF30xW2Lw+3JJ2tHm8xZk='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-Umzpc/+NGHBnMLHQlCe4oXCnGEKAgp5j/YclF97D3jY='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <style>
 /* VOICE: 조용하고 정확한 사무 도구. 장식 없이 종이와 글자에 집중.
@@ -95,7 +95,7 @@ table.grid{border-collapse:separate;border-spacing:0;table-layout:fixed;font:14.
 </style>
 <header class="head">
   <div class="top">
-    <h1>Excel 편집기</h1><nav class="apps" aria-label="편집기 종류"><a href="./">한글</a><a href="word.html">Word</a><a href="excel.html" aria-current="page">Excel</a></nav>
+    <h1>Excel 편집기</h1><nav class="apps" aria-label="편집기 종류"><a href="./">한글</a><a href="word.html">Word</a><a href="excel.html" aria-current="page">Excel</a><a href="ppt.html">PowerPoint</a></nav>
     <span class="fn" id="fn">새로 만들거나 파일을 여세요</span>
     <span class="status" id="status"></span>
     <div class="acts">
@@ -200,8 +200,8 @@ async function loadBuf(buf,name){
     $('warn').hidden=!warn.length;$('warn').textContent=warn.length?`이 파일에는 ${warn.join('·')}이(가) 있습니다. 화면에는 보이지 않고, 저장하면 빠질 수 있습니다. 원본 파일은 따로 보관해 두세요.`:'';
     wb=w;fname=name;undo=[];modified=false;
     w.calcProperties=Object.assign({},w.calcProperties,{fullCalcOnLoad:true});
-    showSheet(w.worksheets.find(s=>s.state!=='hidden'&&s.state!=='veryHidden')||w.worksheets[0]);
     $('empty').hidden=true;$('sheetArea').hidden=false;$('side').hidden=false;$('fn').textContent=name;
+    showSheet(w.worksheets.find(s=>s.state!=='hidden'&&s.state!=='veryHidden')||w.worksheets[0]);
     document.querySelectorAll('#fmt button,#fmt select,#fmt input,#saveBtn').forEach(b=>b.disabled=false);
     status();scanPh();
   }catch(e){$('emptyMsg').textContent='열기 실패: '+(e.message||e);$('empty').hidden=false;$('sheetArea').hidden=true}

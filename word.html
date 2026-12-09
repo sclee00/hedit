@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Word 편집기</title>
 <meta name="claude:search" content="Word(.docx) 문서를 브라우저에서 새로 만들거나 열어 글자, 글꼴, 크기, 굵게·기울임·밑줄, 글자색, 정렬, 줄 간격을 고치고 표와 그림을 넣어 다시 .docx로 저장하는 편집 도구입니다. 찾아 바꾸기, {{이름}} 자리 채우기, 쪽 나눔 보기, 원본 PDF 나란히 비교가 됩니다. 회색 책상 위 흰 종이와 서식 막대가 있는 워드프로세서 모양입니다.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-pt2bH2WxRR+jMhzrYXTROqyb8prRraStaX5PHCz2NWc='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-L0u3YAA/p2DjjHGyCLzqN5H7Wx0pC+TcmCtSqeCX/ac='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <style>
 /* VOICE: 조용하고 정확한 사무 도구. 장식 없이 종이와 글자에 집중.
@@ -58,7 +58,7 @@ input[type=text],input[type=number]{width:100%;min-height:44px;font-size:16px;pa
 </style>
 <header class="head">
   <div class="top">
-    <h1>Word 편집기</h1><nav class="apps" aria-label="편집기 종류"><a href="./">한글</a><a href="word.html" aria-current="page">Word</a><a href="excel.html">Excel</a></nav>
+    <h1>Word 편집기</h1><nav class="apps" aria-label="편집기 종류"><a href="./">한글</a><a href="word.html" aria-current="page">Word</a><a href="excel.html">Excel</a><a href="ppt.html">PowerPoint</a></nav>
     <span class="fn" id="fn">새로 만들거나 파일을 여세요</span>
     <span class="status" id="status"></span>
     <div class="acts">
@@ -515,6 +515,7 @@ let curSec=0,hf=[],composing=false;
 function render(){
   const paper=$('paper');paper.textContent='';lines=[];pMap=new WeakMap();hf=[{}];cssCache={};
   sections=[{doc:main.doc,geo:geometry()}];
+  {const body=main.doc.getElementsByTagNameNS(W,'body')[0];if(!blocksOf(body).length){const np=wnew(main.doc,'p');body.insertBefore(np,kid(body,'sectPr')||null)}}
   const pg=makePage(0),pc=pg.querySelector('.pc');paper.appendChild(pg);
   const body=main.doc.getElementsByTagNameNS(W,'body')[0];
   for(const b of blocksOf(body))pc.appendChild(renderBlock(b));
