@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>문서 편집기</title>
 <meta name="claude:search" content="Word(.docx) 문서를 브라우저에서 새로 만들거나 열어 글자, 글꼴, 크기, 굵게·기울임·밑줄, 글자색, 정렬, 줄 간격을 고치고 표와 그림을 넣어 다시 .docx로 저장하는 편집 도구입니다. 찾아 바꾸기, {{이름}} 자리 채우기, 쪽 나눔 보기, 원본 PDF 나란히 비교가 됩니다. 회색 책상 위 흰 종이와 서식 막대가 있는 워드프로세서 모양입니다.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-L0u3YAA/p2DjjHGyCLzqN5H7Wx0pC+TcmCtSqeCX/ac='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-VsgZgJZoruY7rLThROgngeLJe5AYczCWzUavsunHxMg='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <style>
 /* VOICE: 조용하고 정확한 사무 도구. 장식 없이 종이와 글자에 집중.
@@ -67,7 +67,7 @@ input[type=text],input[type=number]{width:100%;min-height:44px;font-size:16px;pa
       <button id="cmpBtn" disabled title="Word에서 PDF로 저장한 원본을 나란히 보기">원본 PDF 비교</button>
       <button id="saveBtn" class="pri" disabled>DOCX로 저장</button>
     </div>
-    <input type="file" id="file" accept=".hwpx,.docx,.xlsx,.pptx" hidden>
+    <input type="file" id="file" accept=".docx,.zip" hidden>
     <input type="file" id="imgFile" accept="image/*" hidden>
     <input type="file" id="pdfFile" accept=".pdf,application/pdf" hidden>
   </div>
@@ -296,6 +296,7 @@ async function loadZip(data,name){
   }catch(e){$('emptyMsg').textContent='열기 실패: '+(e.message||e);$('empty').hidden=false;$('paperWrap').hidden=true}
 }
 function openFile(file){
+  if(/\.zip$/i.test(file.name)){openZip(file);return}
   if(!/\.docx$/i.test(file.name)){if(handoff(file))return;$('emptyMsg').textContent=/\.doc$/i.test(file.name)?'예전 DOC 형식은 열 수 없습니다. Word에서 .docx로 저장한 뒤 열어 주세요.':'.docx 파일만 열 수 있습니다.';$('empty').hidden=false;return}
   file.arrayBuffer().then(b=>loadZip(b,file.name));
 }
@@ -1247,6 +1248,31 @@ function handoff(file){
   toast('맞는 편집기로 이동합니다…');return true;
 }
 function takeHandoff(open){try{idbTake('file').then(v=>{if(v&&v.blob&&Date.now()-v.t<120000)open(new File([v.blob],v.name))}).catch(()=>{})}catch(e){}}
+const DOCX=/\.(hwpx|docx|xlsx|pptx)$/i;
+async function sniff(z){
+  const mt=z.file('mimetype');if(mt&&/hwp\+zip/.test(await mt.async('string')))return'hwpx';
+  const ct=z.file('[Content_Types].xml');if(!ct)return null;const t=await ct.async('string');
+  if(/wordprocessingml\.document\.main/.test(t))return'docx';if(/spreadsheetml\.sheet\.main/.test(t))return'xlsx';if(/presentationml\.presentation\.main/.test(t))return'pptx';return null;
+}
+function routeFile(f){const ext=(f.name.split('.').pop()||'').toLowerCase();if(ext===MYEXT)openFile(f);else if(!handoff(f))toast('열 수 없는 형식입니다.')}
+async function openZip(file){
+  try{
+    if(!window.JSZip)throw new Error('압축 도구를 불러오지 못했습니다.');
+    const z=await JSZip.loadAsync(await file.arrayBuffer());
+    const kind=await sniff(z);
+    if(kind){let n=file.name.replace(/\.zip$/i,'');if(!new RegExp('\\.'+kind+'$','i').test(n))n+='.'+kind;return routeFile(new File([file],n))}
+    const docs=Object.values(z.files).filter(f=>!f.dir&&DOCX.test(f.name)&&!/(^|\/)(__MACOSX|\.)/.test(f.name));
+    if(!docs.length)return toast('압축 파일 안에 열 수 있는 문서(hwpx·docx·xlsx·pptx)가 없습니다.',5000);
+    const pickOne=async f=>{const b=await f.async('blob');routeFile(new File([b],f.name.split('/').pop()))};
+    if(docs.length===1)return pickOne(docs[0]);
+    const ov=document.createElement('div');ov.style.cssText='position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.35);display:grid;place-items:center;padding:16px';
+    const box=document.createElement('div');box.style.cssText='background:var(--bar);color:var(--ink);border-radius:14px;padding:18px;width:min(480px,100%);max-height:80vh;overflow:auto;box-shadow:0 16px 40px rgba(0,0,0,.3)';
+    const h=document.createElement('strong');h.textContent='압축 파일 안의 문서를 고르세요';h.style.display='block';h.style.marginBottom='10px';box.appendChild(h);
+    for(const f of docs){const b=document.createElement('button');b.textContent=f.name;b.style.cssText='display:block;width:100%;text-align:left;margin:6px 0;overflow-wrap:anywhere;white-space:normal';b.onclick=()=>{ov.remove();pickOne(f)};box.appendChild(b)}
+    const c=document.createElement('button');c.textContent='취소';c.style.marginTop='8px';c.onclick=()=>ov.remove();box.appendChild(c);
+    ov.onclick=e=>{if(e.target===ov)ov.remove()};ov.appendChild(box);document.body.appendChild(ov);
+  }catch(e){toast('압축 파일을 열지 못했습니다: '+(e.message||e),5000)}
+}
 
 document.querySelectorAll('#fmt button,#fmt select,#fmt input').forEach(b=>b.disabled=true);
 if(matchMedia('(max-width:860px)').matches)$('tools').open=false;
