@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>문서 편집기</title>
 <meta name="claude:search" content="Excel(.xlsx) 통합문서를 브라우저에서 새로 만들거나 열어 칸 값과 수식을 고치고, 글꼴·색·배경·맞춤·표시 형식·병합·테두리를 바꾸고, 행과 열을 넣고 지운 뒤 다시 .xlsx로 저장하는 스프레드시트 편집기입니다. 시트 탭, 수식 입력줄, 찾아 바꾸기가 있는 엑셀 모양의 표 화면입니다.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-gpDGbF6l1cUYsoNW1LSZewynUcc6Zhw3ZVEQSthNVX4='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-8bBteiTY5U217iDeZGm+1Sdz6++YZnZRzrJAPeqntoY='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <style>
 /* VOICE: 조용하고 정확한 사무 도구. 장식 없이 종이와 글자에 집중.
@@ -183,13 +183,14 @@ const MAXR=3000,MAXC=200;
 let wb=null,ws=null,fname='',modified=false,undo=[],sel={r1:1,c1:1,r2:1,c2:1},act={r:1,c:1},editing=null,drag=false,dirtyCalc=false,cellMap=null,nRows=0,nCols=0;
 const dlP=(window.claude&&window.claude.use)?window.claude.use('downloads').catch(()=>null):Promise.resolve(null);
 function toast(t,ms=3200){const x=$('toast');x.textContent=t;x.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>x.style.display='none',ms)}
-function status(){$('status').textContent=wb?(modified?'저장 안 한 변경 있음':'변경 없음'):'';$('undoBtn').disabled=!undo.length}
+function status(){$('status').textContent=wb?(modified?draftLabel():'변경 없음'):'';$('undoBtn').disabled=!undo.length}
 const colName=c=>{let s='';while(c>0){const m=(c-1)%26;s=String.fromCharCode(65+m)+s;c=(c-m-1)/26}return s};
 const addr=(r,c)=>colName(c)+r;
 function parseAddr(a){const m=/^\$?([A-Z]+)\$?(\d+)$/i.exec(a.trim());if(!m)return null;let c=0;for(const ch of m[1].toUpperCase())c=c*26+ch.charCodeAt(0)-64;return{r:+m[2],c}}
 
 /* ---------- 열기 ---------- */
-async function loadBuf(buf,name){
+async function loadBuf(buf,name,restoring){
+  if(!restoring)clearDraft();
   $('emptyMsg').textContent='';
   try{
     if(!window.ExcelJS)throw new Error('Excel 도구를 불러오지 못했습니다.');
@@ -372,7 +373,7 @@ function syncBar(){
 function fill(s,vals,cur,fmt){const key=vals.join('|');if(s._key!==key){s.textContent='';for(const v of vals){const o=el('option');o.value=v;o.textContent=fmt(v);s.appendChild(o)}s._key=key}s.value=String(cur)}
 
 /* ---------- 입력 ---------- */
-function touch(){modified=true;status()}
+function touch(){modified=true;draftTouch();status()}
 function parseInput(t,cell){
   if(t==='')return null;
   if(t.startsWith('=')&&t.length>1)return{formula:t.slice(1).replace(/^=+/,'')};
@@ -524,6 +525,8 @@ function doUndo(){
 }
 
 /* ---------- 저장 ---------- */
+function draftReady(){return !!wb&&!editing}
+async function packDraft(){const buf=await wb.xlsx.writeBuffer();return{name:fname,blob:new Blob([buf])}}
 async function save(){
   finishEdit(true);$('saveBtn').disabled=true;
   try{
@@ -540,7 +543,7 @@ document.querySelectorAll('#fmt button,#fmt select,#fmt input').forEach(b=>b.dis
 const pick=()=>$('file').click();
 $('openBtn').onclick=pick;$('openBtn2').onclick=pick;$('newBtn').onclick=newDoc;$('newBtn2').onclick=newDoc;
 $('file').onchange=e=>{const f=e.target.files[0];if(f)openFile(f);e.target.value=''};
-takeHandoff(openFile);
+startup(openFile,async(b,n)=>loadBuf(await b.arrayBuffer(),n,true));
 $('saveBtn').onclick=save;$('undoBtn').onclick=doUndo;$('findBtn').onclick=doFind;$('repBtn').onclick=doReplace;
 $('fFind').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();doFind()}};
 $('phBtn').onclick=fillPh;$('phScan').onclick=()=>{scanPh();$('phMsg').textContent=''};
@@ -602,7 +605,7 @@ const empty=$('empty');
 ['dragenter','dragover'].forEach(t=>window.addEventListener(t,e=>{if(e.dataTransfer&&[...e.dataTransfer.types].includes('Files')){e.preventDefault();empty.classList.add('over')}}));
 ['dragleave','drop'].forEach(t=>window.addEventListener(t,()=>empty.classList.remove('over')));
 window.addEventListener('drop',e=>{const f=e.dataTransfer&&e.dataTransfer.files[0];if(f){e.preventDefault();openFile(f)}});
-window.addEventListener('beforeunload',e=>{if(modified){e.preventDefault();e.returnValue=''}});
+window.addEventListener('beforeunload',e=>{if(draftDirty){flushDraft();e.preventDefault();e.returnValue=''}});
 const PAGES={hwpx:'./',docx:'word.html',xlsx:'excel.html',pptx:'ppt.html'};
 function idb(){return new Promise((ok,no)=>{const r=indexedDB.open('hedit',1);r.onupgradeneeded=()=>r.result.createObjectStore('h');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
 async function idbPut(k,v){const d=await idb();return new Promise((ok,no)=>{const t=d.transaction('h','readwrite');t.objectStore('h').put(v,k);t.oncomplete=()=>ok();t.onerror=()=>no(t.error)})}
@@ -621,6 +624,30 @@ async function sniff(z){
   if(/wordprocessingml\.document\.main/.test(t))return'docx';if(/spreadsheetml\.sheet\.main/.test(t))return'xlsx';if(/presentationml\.presentation\.main/.test(t))return'pptx';return null;
 }
 function routeFile(f){const ext=(f.name.split('.').pop()||'').toLowerCase();if(ext===MYEXT)openFile(f);else if(!handoff(f))toast('열 수 없는 형식입니다.')}
+async function idbGet(k){const d=await idb();return new Promise((ok,no)=>{const t=d.transaction('h','readonly'),g=t.objectStore('h').get(k);g.onsuccess=()=>ok(g.result);g.onerror=()=>no(g.error)})}
+async function idbDel(k){const d=await idb();return new Promise((ok,no)=>{const t=d.transaction('h','readwrite');t.objectStore('h').delete(k);t.oncomplete=()=>ok();t.onerror=()=>no(t.error)})}
+/* ---------- 임시 저장 (이 브라우저 안에만 보관) ---------- */
+let draftT=0,draftDirty=false,draftBusy=false,draftAt='';
+const hhmm=t=>{const d=new Date(t);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
+function draftLabel(){return draftDirty?'임시 저장 중…':draftAt?'임시 저장됨 '+draftAt:'저장 안 한 변경 있음'}
+function draftTouch(){draftDirty=true;clearTimeout(draftT);draftT=setTimeout(flushDraft,1500)}
+async function flushDraft(){
+  if(!draftDirty)return;
+  if(draftBusy||!draftReady()){clearTimeout(draftT);draftT=setTimeout(flushDraft,1200);return}
+  draftBusy=true;
+  try{const r=await packDraft();if(r){await idbPut('draft:'+MYEXT,{name:r.name,blob:r.blob,t:Date.now()});draftDirty=false;draftAt=hhmm(Date.now())}}
+  catch(e){draftDirty=false}
+  draftBusy=false;status();
+}
+function clearDraft(){draftDirty=false;draftAt='';clearTimeout(draftT);try{idbDel('draft:'+MYEXT).catch(()=>{})}catch(e){}}
+async function startup(open,restore){
+  let v=null;try{v=await idbTake('file')}catch(e){}
+  if(v&&v.blob&&Date.now()-v.t<120000)return open(new File([v.blob],v.name));
+  try{const d=await idbGet('draft:'+MYEXT);if(d&&d.blob){await restore(d.blob,d.name);modified=true;draftAt=hhmm(d.t);status();toast(`이전 작업을 이어서 엽니다 (${hhmm(d.t)} 임시 저장분). 버리려면 새 문서나 다른 파일을 여세요.`,6000)}}catch(e){}
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)flushDraft()});
+window.addEventListener('pagehide',()=>{flushDraft()});
+document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('.apps a');if(!a||!draftDirty)return;e.preventDefault();toast('작업 내용을 임시 저장하는 중…');const go=()=>{location.href=a.href};flushDraft().then(go,go);setTimeout(go,4000)});
 async function openZip(file){
   try{
     if(!window.JSZip)throw new Error('압축 도구를 불러오지 못했습니다.');

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>문서 편집기</title>
 <meta name="claude:search" content="PowerPoint(.pptx) 발표 자료를 브라우저에서 새로 만들거나 열어 슬라이드를 보고, 글상자 글자와 글꼴·크기·색·정렬을 고치고, 그림과 글상자를 넣고, 슬라이드를 복제·삭제·순서 변경한 뒤 다시 .pptx로 저장하는 편집기입니다. 16:9 슬라이드가 세로로 나열되는 모양입니다.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-deEUn5ZDKhGShZUUO+Wnuilo+IEzl9nfYhhFV5xJzjU='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-e1zNdO+K/KnD9Ccfv+bN05Fhs4kupEQUPQpMn6PiJlE='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <style>
 /* VOICE: 조용하고 정확한 사무 도구. 장식 없이 종이와 글자에 집중.
@@ -253,8 +253,8 @@ let zip=null,fname='',sections=[],pres=null,presRels=null,ctPart=null,slides=[],
 let pMap=new WeakMap(),partOfDoc=new WeakMap(),SW=1280,SH=720;
 const dlP=(window.claude&&window.claude.use)?window.claude.use('downloads').catch(()=>null):Promise.resolve(null);
 function toast(t,ms=3200){const x=$('toast');x.textContent=t;x.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>x.style.display='none',ms)}
-function touch(){modified=true;status()}
-function status(){$('status').textContent=sections.length?(modified?'저장 안 한 변경 있음':'변경 없음'):'';$('undoBtn').disabled=!undo.length}
+function touch(){modified=true;draftTouch();status()}
+function status(){$('status').textContent=sections.length?(modified?draftLabel():'변경 없음'):'';$('undoBtn').disabled=!undo.length}
 function scheduleLayout(){}
 
 /* ---------- 파일 ---------- */
@@ -275,7 +275,8 @@ function indexRels(r,p){r.map={};for(const x of r.doc.getElementsByTagNameNS(PRN
 const relOfType=(r,t)=>Object.entries(r.map).find(([k,v])=>v.type.endsWith('/'+t));
 const cache={};
 async function loadPart(z,p){if(!p)return null;if(cache[p])return cache[p];const x=await parsePart(z,p);if(x)x.rels=await relsOf(z,p);cache[p]=x;return x}
-async function loadZip(data,name){
+async function loadZip(data,name,restoring){
+  if(!restoring)clearDraft();
   $('emptyMsg').textContent='';
   try{
     if(!window.JSZip)throw new Error('압축 도구를 불러오지 못했습니다.');
@@ -653,7 +654,7 @@ function commit(){
   }
   const done=new Set();for(const p of ps){const i=slideOfNode(p);if(!done.has(i)){done.add(i);rerender(p)}}
 }
-function markDirty(line){line.classList.add('dirty');line.classList.remove('hint');line._dirtyModel=true;modified=true}
+function markDirty(line){line.classList.add('dirty');line.classList.remove('hint');line._dirtyModel=true;modified=true;draftTouch()}
 const seqLen=x=>x.localName==='t'?x.textContent.length:1;
 function splitT(t,k){const v=t.textContent,run=t.parentNode,nr=run.cloneNode(true),nt=kid(nr,'t');t.textContent=v.slice(0,k);nt.textContent=v.slice(k);if(run.localName==='fld'){const x=anew(run.ownerDocument,'r');for(const c of[...nr.children])x.appendChild(c);run.after(x);return kid(x,'t')}run.after(nr);return nt}
 function isolate(t,a,b){const n=t.textContent.length;if(b<n)splitT(t,b);const m=a>0?splitT(t,a):t;return m.parentNode}
@@ -834,14 +835,28 @@ function insertTable(){toast('PowerPoint 표 넣기는 아직 지원하지 않�
 function tableOp(){}
 
 /* ---------- 저장 ---------- */
+async function packPptx(){
+  const ser=d=>{let x=new XMLSerializer().serializeToString(d.doc);if(!/^<\?xml/.test(x))x=d.decl+x;zip.file(d.path,x)};
+  ser(pres);if(pres.rels.dirty)ser(pres.rels);
+  for(const s of slides){ser(s.part);if(s.part.rels.dirty)ser(s.part.rels)}
+  if(ctPart&&ctPart.dirty)ser(ctPart);
+  return zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6},mimeType:'application/vnd.openxmlformats-officedocument.presentationml.presentation'});
+}
+function draftReady(){return !!zip&&!composing}
+function commitKeep(){
+  const ae=document.activeElement,al=ae&&ae.classList&&ae.classList.contains('line')?ae:null;let mem=null;
+  if(al){const s=getSelection();if(s.rangeCount&&al.contains(s.anchorNode))mem={p:al._p,k:lineOffset(al,s.anchorNode,s.anchorOffset)}}
+  const y=$('paperWrap').scrollTop,wy=window.scrollY;
+  commit();
+  if(mem){const w=pMap.get(mem.p);const l=w&&ownLines(w)[0];if(l){l.focus({preventScroll:true});placeCaret(l,mem.k)}}
+  window.scrollTo(0,wy);
+}
+async function packDraft(){commitKeep();return{name:fname,blob:await packPptx()}}
 async function save(){
   clearMarks();commit();$('saveBtn').disabled=true;
   try{
     const ser=d=>{let x=new XMLSerializer().serializeToString(d.doc);if(!/^<\?xml/.test(x))x=d.decl+x;zip.file(d.path,x)};
-    ser(pres);if(pres.rels.dirty)ser(pres.rels);
-    for(const s of slides){ser(s.part);if(s.part.rels.dirty)ser(s.part.rels)}
-    if(ctPart&&ctPart.dirty)ser(ctPart);
-    const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6},mimeType:'application/vnd.openxmlformats-officedocument.presentationml.presentation'});
+    const blob=await packPptx();
     const name=fname==='새 프레젠테이션.pptx'?fname:fname.replace(/\.pptx$/i,'')+'_수정.pptx';
     await deliver(blob,name);
   }catch(e){toast('저장 실패: '+(e.message||e),6000)}
@@ -1040,6 +1055,30 @@ async function sniff(z){
   if(/wordprocessingml\.document\.main/.test(t))return'docx';if(/spreadsheetml\.sheet\.main/.test(t))return'xlsx';if(/presentationml\.presentation\.main/.test(t))return'pptx';return null;
 }
 function routeFile(f){const ext=(f.name.split('.').pop()||'').toLowerCase();if(ext===MYEXT)openFile(f);else if(!handoff(f))toast('열 수 없는 형식입니다.')}
+async function idbGet(k){const d=await idb();return new Promise((ok,no)=>{const t=d.transaction('h','readonly'),g=t.objectStore('h').get(k);g.onsuccess=()=>ok(g.result);g.onerror=()=>no(g.error)})}
+async function idbDel(k){const d=await idb();return new Promise((ok,no)=>{const t=d.transaction('h','readwrite');t.objectStore('h').delete(k);t.oncomplete=()=>ok();t.onerror=()=>no(t.error)})}
+/* ---------- 임시 저장 (이 브라우저 안에만 보관) ---------- */
+let draftT=0,draftDirty=false,draftBusy=false,draftAt='';
+const hhmm=t=>{const d=new Date(t);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
+function draftLabel(){return draftDirty?'임시 저장 중…':draftAt?'임시 저장됨 '+draftAt:'저장 안 한 변경 있음'}
+function draftTouch(){draftDirty=true;clearTimeout(draftT);draftT=setTimeout(flushDraft,1500)}
+async function flushDraft(){
+  if(!draftDirty)return;
+  if(draftBusy||!draftReady()){clearTimeout(draftT);draftT=setTimeout(flushDraft,1200);return}
+  draftBusy=true;
+  try{const r=await packDraft();if(r){await idbPut('draft:'+MYEXT,{name:r.name,blob:r.blob,t:Date.now()});draftDirty=false;draftAt=hhmm(Date.now())}}
+  catch(e){draftDirty=false}
+  draftBusy=false;status();
+}
+function clearDraft(){draftDirty=false;draftAt='';clearTimeout(draftT);try{idbDel('draft:'+MYEXT).catch(()=>{})}catch(e){}}
+async function startup(open,restore){
+  let v=null;try{v=await idbTake('file')}catch(e){}
+  if(v&&v.blob&&Date.now()-v.t<120000)return open(new File([v.blob],v.name));
+  try{const d=await idbGet('draft:'+MYEXT);if(d&&d.blob){await restore(d.blob,d.name);modified=true;draftAt=hhmm(d.t);status();toast(`이전 작업을 이어서 엽니다 (${hhmm(d.t)} 임시 저장분). 버리려면 새 문서나 다른 파일을 여세요.`,6000)}}catch(e){}
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)flushDraft()});
+window.addEventListener('pagehide',()=>{flushDraft()});
+document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('.apps a');if(!a||!draftDirty)return;e.preventDefault();toast('작업 내용을 임시 저장하는 중…');const go=()=>{location.href=a.href};flushDraft().then(go,go);setTimeout(go,4000)});
 async function openZip(file){
   try{
     if(!window.JSZip)throw new Error('압축 도구를 불러오지 못했습니다.');
@@ -1064,7 +1103,7 @@ if(matchMedia('(max-width:860px)').matches)$('tools').open=false;
 const pick=()=>$('file').click();
 $('openBtn').onclick=pick;$('openBtn2').onclick=pick;$('newBtn').onclick=newDoc;$('newBtn2').onclick=newDoc;
 $('file').onchange=e=>{const f=e.target.files[0];if(f)openFile(f);e.target.value=''};
-takeHandoff(openFile);
+startup(openFile,(b,n)=>loadZip(b,n,true));
 $('saveBtn').onclick=save;$('undoBtn').onclick=doUndo;
 $('findBtn').onclick=doFind;$('repBtn').onclick=doReplace;
 $('fFind').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();doFind()}};
@@ -1133,7 +1172,7 @@ paper.addEventListener('click',e=>{
   if(img){selPic=img._x;img.classList.add('sel');getSelection().removeAllRanges();syncBar()}
   else if(selPic){selPic=null;syncBar()}
 });
-window.addEventListener('beforeunload',e=>{if(modified){e.preventDefault();e.returnValue=''}});
+window.addEventListener('beforeunload',e=>{if(draftDirty){flushDraft();e.preventDefault();e.returnValue=''}});
 
 paper.addEventListener('click',e=>{const b=e.target.closest('.sbar button');if(b){const i=+b.closest('.slidewrap').dataset.i;slideOp(b.dataset.s,i)}});
 paper.addEventListener('pointerdown',e=>{const w=e.target.closest('.slidewrap');if(w)markSlide(+w.dataset.i)});

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>문서 편집기</title>
 <meta name="claude:search" content="한글 HWPX 문서를 브라우저에서 새로 만들거나 열어 글자, 글꼴, 크기, 굵게·기울임·밑줄, 글자색, 정렬, 줄간격을 고치고 표와 그림을 넣어 다시 HWPX로 저장하는 편집 도구입니다. 찾아 바꾸기와 양식의 {{이름}} 자리 채우기도 됩니다. 회색 책상 위 흰 종이와 위쪽 서식 도구 막대가 있는 워드프로세서 모양으로, 한컴오피스 없이 쓰는 한글 문서 편집기입니다.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-cOWCEd1kdPYNkj3+LHW3AAa1GD+1DtGoRdKZCb/YG3A='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-LkKNGUamUetos3iPDHVgPy5Zkw5134DH50Fi2/+ZurY='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <style>
 /* VOICE: 조용하고 정확한 사무 도구. 장식 없이 종이와 글자에 집중.
@@ -245,8 +245,8 @@ let pMap=new WeakMap();
 const dlP=(window.claude&&window.claude.use)?window.claude.use('downloads').catch(()=>null):Promise.resolve(null);
 
 function toast(t,ms=3200){const x=$('toast');x.textContent=t;x.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>x.style.display='none',ms)}
-function touch(){modified=true;status();scheduleLayout(30)}
-function status(){$('status').textContent=sections.length?(modified?'저장 안 한 변경 있음':'변경 없음'):'';$('undoBtn').disabled=!undo.length}
+function touch(){modified=true;draftTouch();status();scheduleLayout(30)}
+function status(){$('status').textContent=sections.length?(modified?draftLabel():'변경 없음'):'';$('undoBtn').disabled=!undo.length}
 
 /* ---------- 열기 / 새 문서 ---------- */
 async function parseXml(z,p){
@@ -255,7 +255,8 @@ async function parseXml(z,p){
   if(doc.getElementsByTagName('parsererror').length)throw new Error(p+' 내용을 읽지 못했습니다.');
   return {path:p,doc,decl:(txt.match(/^﻿?<\?xml[^>]*\?>/)||[''])[0].replace(/^﻿/,''),dirty:false};
 }
-async function loadZip(data,name){
+async function loadZip(data,name,restoring){
+  if(!restoring)clearDraft();
   $('emptyMsg').textContent='';
   try{
     if(!window.JSZip)throw new Error('압축 도구를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.');
@@ -831,7 +832,7 @@ function commit(){
     line._dirtyModel=false;
   }
 }
-function markDirty(line){line.classList.add('dirty');line._dirtyModel=true;modified=true}
+function markDirty(line){line.classList.add('dirty');line._dirtyModel=true;modified=true;draftTouch()}
 
 /* ---------- 위치 계산 (글자=1, 탭·그림=1) ---------- */
 function countUnits(frag){
@@ -1201,13 +1202,18 @@ function doUndo(){
 }
 
 /* ---------- 저장 ---------- */
+async function packHwpx(){
+  const ser=d=>{let x=new XMLSerializer().serializeToString(d.doc);if(d.decl&&!/^<\?xml/.test(x))x=d.decl+x;zip.file(d.path,x)};
+  sections.forEach(ser);if(hdr&&hdr.dirty)ser(hdr);if(hpf&&hpf.dirty)ser(hpf);
+  const mt=zip.file('mimetype');if(mt)zip.file('mimetype',await mt.async('string'),{compression:'STORE'});
+  return zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6},mimeType:'application/hwp+zip'});
+}
+function draftReady(){return !!zip&&!composing}
+async function packDraft(){commit();return{name:fname,blob:await packHwpx()}}
 async function save(){
   clearMarks();commit();$('saveBtn').disabled=true;
   try{
-    const ser=d=>{let x=new XMLSerializer().serializeToString(d.doc);if(d.decl&&!/^<\?xml/.test(x))x=d.decl+x;zip.file(d.path,x)};
-    sections.forEach(ser);if(hdr&&hdr.dirty)ser(hdr);if(hpf&&hpf.dirty)ser(hpf);
-    const mt=zip.file('mimetype');if(mt)zip.file('mimetype',await mt.async('string'),{compression:'STORE'});
-    const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6},mimeType:'application/hwp+zip'});
+    const blob=await packHwpx();
     const name=fname==='새 문서.hwpx'?'새 문서.hwpx':fname.replace(/\.hwpx$/i,'')+'_수정.hwpx';
     const dl=await Promise.race([dlP,new Promise(r=>setTimeout(()=>r(null),4000))]);
     if(dl){
@@ -1245,6 +1251,30 @@ async function sniff(z){
   if(/wordprocessingml\.document\.main/.test(t))return'docx';if(/spreadsheetml\.sheet\.main/.test(t))return'xlsx';if(/presentationml\.presentation\.main/.test(t))return'pptx';return null;
 }
 function routeFile(f){const ext=(f.name.split('.').pop()||'').toLowerCase();if(ext===MYEXT)openFile(f);else if(!handoff(f))toast('열 수 없는 형식입니다.')}
+async function idbGet(k){const d=await idb();return new Promise((ok,no)=>{const t=d.transaction('h','readonly'),g=t.objectStore('h').get(k);g.onsuccess=()=>ok(g.result);g.onerror=()=>no(g.error)})}
+async function idbDel(k){const d=await idb();return new Promise((ok,no)=>{const t=d.transaction('h','readwrite');t.objectStore('h').delete(k);t.oncomplete=()=>ok();t.onerror=()=>no(t.error)})}
+/* ---------- 임시 저장 (이 브라우저 안에만 보관) ---------- */
+let draftT=0,draftDirty=false,draftBusy=false,draftAt='';
+const hhmm=t=>{const d=new Date(t);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
+function draftLabel(){return draftDirty?'임시 저장 중…':draftAt?'임시 저장됨 '+draftAt:'저장 안 한 변경 있음'}
+function draftTouch(){draftDirty=true;clearTimeout(draftT);draftT=setTimeout(flushDraft,1500)}
+async function flushDraft(){
+  if(!draftDirty)return;
+  if(draftBusy||!draftReady()){clearTimeout(draftT);draftT=setTimeout(flushDraft,1200);return}
+  draftBusy=true;
+  try{const r=await packDraft();if(r){await idbPut('draft:'+MYEXT,{name:r.name,blob:r.blob,t:Date.now()});draftDirty=false;draftAt=hhmm(Date.now())}}
+  catch(e){draftDirty=false}
+  draftBusy=false;status();
+}
+function clearDraft(){draftDirty=false;draftAt='';clearTimeout(draftT);try{idbDel('draft:'+MYEXT).catch(()=>{})}catch(e){}}
+async function startup(open,restore){
+  let v=null;try{v=await idbTake('file')}catch(e){}
+  if(v&&v.blob&&Date.now()-v.t<120000)return open(new File([v.blob],v.name));
+  try{const d=await idbGet('draft:'+MYEXT);if(d&&d.blob){await restore(d.blob,d.name);modified=true;draftAt=hhmm(d.t);status();toast(`이전 작업을 이어서 엽니다 (${hhmm(d.t)} 임시 저장분). 버리려면 새 문서나 다른 파일을 여세요.`,6000)}}catch(e){}
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)flushDraft()});
+window.addEventListener('pagehide',()=>{flushDraft()});
+document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('.apps a');if(!a||!draftDirty)return;e.preventDefault();toast('작업 내용을 임시 저장하는 중…');const go=()=>{location.href=a.href};flushDraft().then(go,go);setTimeout(go,4000)});
 async function openZip(file){
   try{
     if(!window.JSZip)throw new Error('압축 도구를 불러오지 못했습니다.');
@@ -1269,7 +1299,7 @@ if(matchMedia('(max-width:860px)').matches)$('tools').open=false;
 const pick=()=>$('file').click();
 $('openBtn').onclick=pick;$('openBtn2').onclick=pick;$('newBtn').onclick=newDoc;$('newBtn2').onclick=newDoc;
 $('file').onchange=e=>{const f=e.target.files[0];if(f)openFile(f);e.target.value=''};
-takeHandoff(openFile);
+startup(openFile,(b,n)=>loadZip(b,n,true));
 $('saveBtn').onclick=save;$('undoBtn').onclick=doUndo;
 $('findBtn').onclick=doFind;$('repBtn').onclick=doReplace;
 $('fFind').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();doFind()}};
@@ -1341,7 +1371,7 @@ paper.addEventListener('click',e=>{
   if(img){selPic=img._x;img.classList.add('sel');getSelection().removeAllRanges();syncBar()}
   else if(selPic){selPic=null;syncBar()}
 });
-window.addEventListener('beforeunload',e=>{if(modified){e.preventDefault();e.returnValue=''}});
+window.addEventListener('beforeunload',e=>{if(draftDirty){flushDraft();e.preventDefault();e.returnValue=''}});
 }
 </script>
 </body>
