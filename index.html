@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>문서 편집기</title>
 <meta name="claude:search" content="한글 HWPX 문서를 브라우저에서 새로 만들거나 열어 글자, 글꼴, 크기, 굵게·기울임·밑줄, 글자색, 정렬, 줄간격을 고치고 표와 그림을 넣어 다시 HWPX로 저장하는 편집 도구입니다. 찾아 바꾸기와 양식의 {{이름}} 자리 채우기도 됩니다. 회색 책상 위 흰 종이와 위쪽 서식 도구 막대가 있는 워드프로세서 모양으로, 한컴오피스 없이 쓰는 한글 문서 편집기입니다.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-w81DxV8VBpeemOFR0ssm+HHg4EVJ87DmZRvmGwkJ548='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-JYM+9b034VVvy5OVJ77LQAoSTnZY0FKlV7dSx6vbRTI='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <style>
 /* VOICE: 조용하고 정확한 사무 도구. 장식 없이 종이와 글자에 집중.
@@ -1177,6 +1177,19 @@ function pageInView(){
   for(const p of ps){const r=p.getBoundingClientRect(),d=r.top<=mid&&r.bottom>=mid?0:Math.min(Math.abs(r.top-mid),Math.abs(r.bottom-mid));if(d<bd){bd=d;best=p}}
   return best;
 }
+/* 그림을 바로 위 문단에 붙이고 그 문단 기준 위치로 저장 — 한컴과 쪽 나눔이 달라도 글과 함께 움직임 */
+function reanchor(pic,pg,x,y){
+  const g=sections[+pg.dataset.sec].geo,pr=pg.getBoundingClientRect(),k=pr.width/g.W||1;
+  const ws=[...pg.querySelectorAll(':scope > .pc > .para')].filter(w=>w._p&&w._p.localName==='p');if(!ws.length)return false;
+  let best=ws[0],bt=(ws[0].getBoundingClientRect().top-pr.top)/k;
+  for(const w of ws){const t=(w.getBoundingClientRect().top-pr.top)/k;if(t<=y+1){best=w;bt=t}else break}
+  const np=best._p,oldP=up(pic,'p');
+  if(np!==oldP){const run=pic.parentNode,nr=run.cloneNode(false);run.removeChild(pic);nr.appendChild(pic);if(!run.children.length&&kids(oldP,'run').length>1)run.remove();np.insertBefore(nr,kid(np,'linesegarray')||null);rerender(oldP);rerender(np)}
+  const pos=kid(pic,'pos');
+  pos.setAttribute('horzRelTo','PAPER');pos.setAttribute('vertRelTo','PARA');pos.setAttribute('horzAlign','LEFT');pos.setAttribute('vertAlign','TOP');pos.setAttribute('flowWithText','0');
+  pos.setAttribute('horzOffset',Math.round(Math.max(0,x)*PX));pos.setAttribute('vertOffset',Math.round(Math.max(0,y-bt)*PX));
+  return true;
+}
 function anchorParaOf(pg){const w=[...pg.querySelectorAll(':scope > .pc > .para')].find(x=>x._p&&x._p.localName==='p');return w?w._p:null}
 async function insertFloat(sig){
   if(!hpf)return toast('이 문서에는 그림 목록(content.hpf)이 없어 그림을 넣을 수 없습니다.');
@@ -1196,7 +1209,7 @@ async function insertFloat(sig){
   pic.querySelectorAll('*').forEach(x=>{for(const a of [...x.attributes])if(a.name.startsWith('xmlns'))x.removeAttributeNode(a)});
   const run0=kids(p,'run')[0],run=doc.createElementNS(HP,'hp:run');run.setAttribute('charPrIDRef',run0?run0.getAttribute('charPrIDRef'):'0');run.appendChild(pic);
   p.insertBefore(run,kid(p,'linesegarray')||null);
-  selPic=pic;rerender(p);touch();layout();syncBar();
+  selPic=pic;rerender(p);layout();reanchor(pic,pg,X/PX,Y/PX);touch();layout();syncBar();
   toast('넣었습니다. 파란 ✥ 표시나 그림을 끌어서 옮기고, 위쪽 작게/크게로 크기를 맞추세요.',6000);
 }
 let fdrag=null;
@@ -1212,13 +1225,10 @@ function floatDown(e){
 function floatMove(e){if(!fdrag)return;const d=fdrag,dx=(e.clientX-d.x0)/d.k,dy=(e.clientY-d.y0)/d.k;if(Math.abs(dx)+Math.abs(dy)>1)d.moved=true;d.f.style.left=(d.l+dx)+'px';d.f.style.top=(d.t+dy)+'px'}
 function floatUp(e){
   if(!fdrag)return;const d=fdrag;fdrag=null;if(!d.moved)return;
-  const pic=d.f._x,pos=kid(pic,'pos');let x=parseFloat(d.f.style.left),y=parseFloat(d.f.style.top);
-  const hit=document.elementsFromPoint(e.clientX,e.clientY).map(n=>n.closest&&n.closest('.page')).find(Boolean);
-  commit();
-  if(hit&&hit!==d.pg){const np=anchorParaOf(hit);if(np){const g=sections[+hit.dataset.sec].geo,hr=hit.getBoundingClientRect(),k=hr.width/g.W||1;const r=d.f.getBoundingClientRect();x=(r.left-hr.left)/k;y=(r.top-hr.top)/k;
-    const oldP=up(pic,'p'),run=pic.parentNode;const nr=run.cloneNode(false);run.removeChild(pic);nr.appendChild(pic);if(!run.children.length&&kids(oldP,'run').length>1)run.remove();np.insertBefore(nr,kid(np,'linesegarray')||null);rerender(oldP);rerender(np)}}
-  pos.setAttribute('horzRelTo','PAPER');pos.setAttribute('vertRelTo','PAPER');pos.setAttribute('horzAlign','LEFT');pos.setAttribute('vertAlign','TOP');
-  pos.setAttribute('horzOffset',Math.round(x*PX));pos.setAttribute('vertOffset',Math.round(y*PX));
+  const pic=d.f._x,r=d.f.getBoundingClientRect();
+  const pg=document.elementsFromPoint(e.clientX,e.clientY).map(n=>n.closest&&n.closest('.page')).find(Boolean)||d.pg;
+  const g=sections[+pg.dataset.sec].geo,hr=pg.getBoundingClientRect(),k=hr.width/g.W||1;
+  commit();reanchor(pic,pg,(r.left-hr.left)/k,(r.top-hr.top)/k);
   touch();layout();
 }
 function beforePrint(){const g=sections[0]&&sections[0].geo;if(g)setPageSize(`size:${g.W}px ${g.H}px;margin:0`);return null}

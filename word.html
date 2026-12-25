@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>문서 편집기</title>
 <meta name="claude:search" content="Word(.docx) 문서를 브라우저에서 새로 만들거나 열어 글자, 글꼴, 크기, 굵게·기울임·밑줄, 글자색, 정렬, 줄 간격을 고치고 표와 그림을 넣어 다시 .docx로 저장하는 편집 도구입니다. 찾아 바꾸기, {{이름}} 자리 채우기, 쪽 나눔 보기, 원본 PDF 나란히 비교가 됩니다. 회색 책상 위 흰 종이와 서식 막대가 있는 워드프로세서 모양입니다.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-680u5IjpwtNlI6dBXPPR0vanWrBI1/4b1k1pBIMBR5w='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-fIEkXeJLHoJQZD9ye4pHGtP8yeB82M4MGSCvUKJ9O2s='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <style>
 /* VOICE: 조용하고 정확한 사무 도구. 장식 없이 종이와 글자에 집중.
@@ -986,6 +986,17 @@ function pageInView(){
   for(const p of ps){const r=p.getBoundingClientRect(),d=r.top<=mid&&r.bottom>=mid?0:Math.min(Math.abs(r.top-mid),Math.abs(r.bottom-mid));if(d<bd){bd=d;best=p}}
   return best;
 }
+function reanchor(dr,pg,x,y){
+  const g=sections[+pg.dataset.sec].geo,pr=pg.getBoundingClientRect(),k=pr.width/g.W||1;
+  const ws=[...pg.querySelectorAll(':scope > .pc > .para')].filter(w=>w._p&&w._p.localName==='p');if(!ws.length)return false;
+  let best=ws[0],bt=(ws[0].getBoundingClientRect().top-pr.top)/k;
+  for(const w of ws){const t=(w.getBoundingClientRect().top-pr.top)/k;if(t<=y+1){best=w;bt=t}else break}
+  const np=best._p,run=up(dr,'r'),oldP=up(run,'p');
+  if(np!==oldP){const pPr=kid(np,'pPr');if(pPr)pPr.after(run);else np.prepend(run);rerender(oldP);rerender(np)}
+  const a=dr.getElementsByTagNameNS(WPNS,'anchor')[0];
+  setPosOff(kid(a,'positionH'),'page',Math.max(0,x)*EMU);setPosOff(kid(a,'positionV'),'paragraph',Math.max(0,y-bt)*EMU);
+  return true;
+}
 function anchorParaOf(pg){const w=[...pg.querySelectorAll(':scope > .pc > .para')].find(x=>x._p&&x._p.localName==='p');return w?w._p:null}
 async function insertFloat(sig){
   commit();const pg=pageInView();if(!pg)return;const p=anchorParaOf(pg);if(!p)return toast('이 쪽에는 그림을 붙일 문단이 없습니다.');
@@ -997,7 +1008,7 @@ async function insertFloat(sig){
   const xml=`<w:r xmlns:w="${W}"><w:drawing><wp:anchor xmlns:wp="${WPNS}" distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${251660000+id}" behindDoc="${sig.behind?1:0}" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>${X}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>${Y}</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="${id}" name="서명 ${id}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${ANS}" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="${ANS}"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="${PICNS}"><pic:nvPicPr><pic:cNvPr id="${id}" name="sign${n}.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip xmlns:r="${RNS}" r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>`;
   const run=doc.importNode(new DOMParser().parseFromString(xml,'application/xml').documentElement,true);
   const pPr=kid(p,'pPr');if(pPr)pPr.after(run);else p.prepend(run);
-  selPic=run.getElementsByTagNameNS(W,'drawing')[0];rerender(p);touch();layout();syncBar();
+  selPic=run.getElementsByTagNameNS(W,'drawing')[0];rerender(p);layout();reanchor(selPic,pg,X/EMU,Y/EMU);touch();layout();syncBar();
   toast('넣었습니다. 파란 ✥ 표시나 그림을 끌어서 옮기고, 위쪽 작게/크게로 크기를 맞추세요.',6000);
 }
 let fdrag=null;
@@ -1014,14 +1025,10 @@ function floatMove(e){if(!fdrag)return;const d=fdrag,dx=(e.clientX-d.x0)/d.k,dy=
 function setPosOff(p,rel,v){p.setAttribute('relativeFrom',rel);while(p.firstChild)p.removeChild(p.firstChild);const o=p.ownerDocument.createElementNS(WPNS,'wp:posOffset');o.textContent=String(Math.round(v));p.appendChild(o)}
 function floatUp(e){
   if(!fdrag)return;const d=fdrag;fdrag=null;if(!d.moved)return;
-  const dr=d.f._x,a=dr.getElementsByTagNameNS(WPNS,'anchor')[0];if(!a)return;
-  let x=parseFloat(d.f.style.left),y=parseFloat(d.f.style.top);
-  const hit=document.elementsFromPoint(e.clientX,e.clientY).map(n=>n.closest&&n.closest('.page')).find(Boolean);
-  commit();
-  if(hit&&hit!==d.pg){const np=anchorParaOf(hit);if(np){const g=sections[0].geo,hr=hit.getBoundingClientRect(),k=hr.width/g.W||1,r=d.f.getBoundingClientRect();x=(r.left-hr.left)/k;y=(r.top-hr.top)/k;
-    const run=up(dr,'r'),oldP=up(run,'p');const pPr=kid(np,'pPr');if(pPr)pPr.after(run);else np.prepend(run);rerender(oldP);rerender(np)}}
-  setPosOff(kid(a,'positionH'),'page',x*EMU);setPosOff(kid(a,'positionV'),'page',y*EMU);
-  const sp=kid(a,'simplePos');a.setAttribute('simplePos','0');
+  const r=d.f.getBoundingClientRect();
+  const pg=document.elementsFromPoint(e.clientX,e.clientY).map(n=>n.closest&&n.closest('.page')).find(Boolean)||d.pg;
+  const g=sections[+pg.dataset.sec].geo,hr=pg.getBoundingClientRect(),k=hr.width/g.W||1;
+  commit();reanchor(d.f._x,pg,(r.left-hr.left)/k,(r.top-hr.top)/k);
   touch();layout();
 }
 function beforePrint(){const g=sections[0]&&sections[0].geo;if(g)setPageSize(`size:${g.W}px ${g.H}px;margin:0`);return null}
@@ -1602,6 +1609,7 @@ function showSigDialog(){
   inp.click();
 }
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('#sigBtn');if(b&&!b.disabled)showSigDialog()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){const p=document.querySelector('.sympop');if(p)p.remove()}});
 /*SHARED-END*/
 
 document.querySelectorAll('#fmt button,#fmt select,#fmt input').forEach(b=>b.disabled=true);
