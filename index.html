@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>문서 편집기</title>
 <meta name="claude:search" content="한글 HWPX 문서를 브라우저에서 새로 만들거나 열어 글자, 글꼴, 크기, 굵게·기울임·밑줄, 글자색, 정렬, 줄간격을 고치고 표와 그림을 넣어 다시 HWPX로 저장하는 편집 도구입니다. 찾아 바꾸기와 양식의 {{이름}} 자리 채우기도 됩니다. 회색 책상 위 흰 종이와 위쪽 서식 도구 막대가 있는 워드프로세서 모양으로, 한컴오피스 없이 쓰는 한글 문서 편집기입니다.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-IRFtHjDuP4ATJ/ADJ2Yb8YjBNzjIRotTcu4mGJuD+ow='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-zkvsyiOUToLxGLkTA4VLgHJJvMBFzlpKzx5wOVgyKt8='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <style>
 /* VOICE: 조용하고 정확한 사무 도구. 장식 없이 종이와 글자에 집중.
@@ -181,7 +181,7 @@ aside{position:sticky;top:150px}
 .pno{position:absolute;right:0;bottom:-24px;font:12px "Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif;color:var(--mute)}
 .para{display:flow-root}
 .lw{position:relative}
-.line{min-height:1.6em;padding:0 3px;margin:0 -3px;border-radius:3px;white-space:pre-wrap;outline:none;transition:background .15s}
+.line{min-height:1.6em;min-height:1lh;padding:0 3px;margin:0 -3px;border-radius:3px;white-space:pre-wrap;outline:none;transition:background .15s}
 .line:hover{background:#f4f6fa}
 .line:focus{background:#eef3fd}
 .line.dirty{box-shadow:inset 2px 0 0 #2458c6}
@@ -190,6 +190,11 @@ aside{position:sticky;top:150px}
 .picbox{display:flex;flex-direction:column;gap:2px;max-width:100%}
 .picbox .cap{min-width:0}
 .t{text-underline-offset:2px;text-decoration-skip-ink:none}
+.lw.tail{display:none}
+.chip.k-lineBreak{display:inline;padding:0;margin:0;background:none;font-size:9px;color:rgba(36,88,198,.55)}
+.chip.k-lineBreak::after{content:"\A";white-space:pre}
+.chip.k-fwSpace,.chip.k-nbSpace,.chip.k-tab{font:inherit;padding:0;margin:0;background:none;color:rgba(36,88,198,.35);text-align:center;vertical-align:baseline;line-height:inherit;border-radius:0}
+.chip.k-fwSpace{width:.5em}.chip.k-nbSpace{width:.28em;overflow:hidden}.chip.k-tab{min-width:2px;text-align:left;overflow:hidden;white-space:nowrap}
 .chip{display:inline-block;color:#2458c6;font:11px/1 "Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif;font-style:normal;font-weight:400;padding:1px 2px;margin:0 1px;border-radius:3px;background:#e7eefc;user-select:none;vertical-align:1px;text-decoration:none;text-indent:0}
 .obj{color:#62666d;background:transparent;border:1px dashed #d4d1cb;padding:3px 6px}
 img.pic{display:inline-block;max-width:100%;border:0;padding:0;height:auto;vertical-align:bottom;cursor:pointer}
@@ -340,6 +345,44 @@ function charCss(id){
     else if(kid(e,'subscript'))s+='vertical-align:sub;font-size:'+(c.size*4/3*.7).toFixed(2)+'px;';
   }
   return hdr.css['c'+id]=s;
+}
+/* 탭: 문단의 탭 설정(없으면 40pt 간격)에 맞춰 너비를 잡는다 */
+function tabStops(pid){
+  const k='tab'+pid;if(hdr&&hdr.css[k]!==undefined)return hdr.css[k];
+  let items=[];const e=hdr&&hdr.paraPr.get(String(pid)),tid=e&&e.getAttribute('tabPrIDRef');
+  if(tid!=null&&hdr.doc){const t=[...hdr.doc.getElementsByTagNameNS(HH,'tabPr')].find(x=>x.getAttribute('id')===tid);
+    if(t)items=[...t.getElementsByTagNameNS(HH,'tabItem')].map(i=>({x:+i.getAttribute('pos')/PX,type:i.getAttribute('type')||'LEFT'})).filter(i=>i.x>0).sort((a,b)=>a.x-b.x)}
+  if(hdr)hdr.css[k]=items;return items;
+}
+/* 한글이 저장해 둔 줄 나눔(linesegarray)보다 줄이 많아지면 자간을 조금씩 좁혀 같은 줄 수로 맞춘다 (화면 글꼴 차이 보정) */
+function lineCount(l){const tops=new Set(),w=document.createTreeWalker(l,NodeFilter.SHOW_TEXT);let n;const r=document.createRange();
+  while(n=w.nextNode()){if(!n.nodeValue.trim())continue;r.selectNodeContents(n);for(const q of r.getClientRects())if(q.width>0)tops.add(Math.round(q.top))}
+  const a=[...tops].sort((x,y)=>x-y);let c=0,last=-1e9;for(const t of a){if(t-last>4)c++;last=t}return c}
+function setFit(l,v){for(const sp of l.querySelectorAll('span.t')){if(sp._ls0==null)sp._ls0=sp.style.letterSpacing||'0em';sp.style.letterSpacing=v?`calc(${sp._ls0} + ${v}em)`:(sp._ls0==='0em'?'':sp._ls0)}l._fit=v}
+function fitLines(root){
+  for(const l of root.querySelectorAll('.line')){
+    if(l._fitDone||l.classList.contains('dirty'))continue;l._fitDone=true;
+    const p=l._p;if(!p||p.localName!=='p')continue;
+    const w=l.parentNode&&l.parentNode.parentNode;if(!w||w.querySelectorAll(':scope > .lw').length!==1)continue;
+    const la=kid(p,'linesegarray');if(!la)continue;const target=kids(la,'lineseg').length;if(!target)continue;
+    if(!l.textContent.trim())continue;
+    let n=lineCount(l);if(n<=target)continue;
+    for(const v of[-.01,-.02,-.03,-.045,-.06,-.08,-.1]){setFit(l,v);n=lineCount(l);if(n<=target)break}
+    if(n>target)setFit(l,0);
+  }
+}
+function fixTabs(root){
+  for(const ch of root.querySelectorAll('.chip.k-tab')){
+    const line=ch.closest('.line');if(!line)continue;const pg=line.closest('.page');
+    const k=pg&&pg._k||1;ch.style.width='';
+    const lr=line.getBoundingClientRect(),cs=getComputedStyle(line);
+    const z=lr.width/(line.offsetWidth||1)||1;
+    const x=(ch.getBoundingClientRect().left-lr.left)/z-(parseFloat(cs.paddingLeft)||0);
+    const pid=line._p&&line._p.getAttribute('paraPrIDRef');const st=tabStops(pid);
+    let nx=null;for(const t of st)if(t.x>x+1){nx=t.x;break}
+    if(nx==null){const step=4000/PX;nx=(Math.floor(x/step)+1)*step;if(nx-x<3)nx+=step}
+    ch.style.width=Math.max(2,nx-x).toFixed(1)+'px';
+  }
 }
 function paraInfo(id){
   const e=hdr&&hdr.paraPr.get(String(id));if(!e)return{align:'JUSTIFY',spacing:160,stype:'PERCENT'};
@@ -556,7 +599,7 @@ function layout(){
   const ae=document.activeElement,al=ae&&ae.classList&&ae.classList.contains('line')?ae:null;
   let off=null;const sel=getSelection();
   if(al&&sel.rangeCount&&al.contains(sel.anchorNode))off=lineOffset(al,sel.anchorNode,sel.anchorOffset);
-  numberParas();
+  numberParas();fixTabs(paper);fitLines(paper);
   let total=0;
   sections.forEach((s,i)=>{
     const pages=[...paper.querySelectorAll(`:scope > .page[data-sec="${i}"]`)];
@@ -712,6 +755,15 @@ function renderPara(p){
     }
   }
   if(!wrap.querySelector(':scope > .lw, :scope > .tblwrap, :scope > .box'))newLine();
+  { // 줄의 기본 글자 크기: 빈 줄은 마지막 글자 모양 크기로(한글과 같은 높이), 글이 있는 줄은 첫 글자 크기로
+    const runs=kids(p,'run'),lastC=runs.length?runs[runs.length-1].getAttribute('charPrIDRef'):null;
+    const fOf=id=>{const c=charCss(id)||'',m=/font-size:([\d.]+)px/.exec(c),f=/font-family:([^;]+);/.exec(c);return[m?m[1]+'px':'',f?f[1]:'']};
+    for(const l of wrap.querySelectorAll(':scope > .lw > .line')){
+      const sp=[...l.querySelectorAll(':scope > span.t')].find(x=>x.textContent);
+      const[fs,ff]=sp?[sp.style.fontSize,sp.style.fontFamily]:fOf(lastC);if(fs)l.style.fontSize=fs;if(ff)l.style.fontFamily=ff}
+  }
+  for(const lw of wrap.querySelectorAll(':scope > .lw')){const pv=lw.previousElementSibling,l=lw.firstElementChild;
+    if(pv&&/(^| )(tblwrap|box|picblock)( |$)/.test(pv.className)&&l&&!l.textContent&&!l.querySelector('img,.chip'))lw.classList.add('tail')}
   return wrap;
 }
 function paraCss(id){
@@ -735,7 +787,7 @@ function renderT(t,css){
   const sp=el('span','t');sp._t=t;if(css)sp.style.cssText=css;
   for(const c of t.childNodes){
     if(c.nodeType===3||c.nodeType===4)sp.appendChild(document.createTextNode(c.nodeValue));
-    else if(c.nodeType===1){const[g,title]=CHIP[c.localName]||['◆',c.localName];const ch=el('span','chip');ch.contentEditable='false';ch.textContent=g;ch.title=title;ch._x=c;sp.appendChild(ch)}
+    else if(c.nodeType===1){const[g,title]=CHIP[c.localName]||['◆',c.localName];const ch=el('span','chip k-'+c.localName);ch.contentEditable='false';ch.textContent=g;ch.title=title;ch._x=c;sp.appendChild(ch)}
   }
   return sp;
 }
