@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>문서 편집기</title>
 <meta name="claude:search" content="PDF 파일을 브라우저에서 열어 글자 덮어쓰기(흰색 가리기 후 새 글자), 형광펜, 펜 그리기, 서명·도장 그림 넣기, 쪽 회전·삭제·순서 바꾸기, 다른 PDF 합치기, 입력칸 채우기를 하고 다시 PDF로 저장하는 편집기입니다. 쪽이 세로로 나열되고 위에 도구 막대가 있습니다.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-hVFJBa1QTO51AiaI5JRCiYC0JNJMdn1beqOMXBcvNZE='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-iC/Dbc/aivjMIaYvh9URlfucrpkmUffLJvhh7hDmMbI='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <style>
 /* VOICE: 조용하고 정확한 사무 도구. 장식 없이 종이와 글자에 집중.
@@ -113,7 +113,7 @@ body[data-tool=text] .ov{cursor:text}body[data-tool=white] .ov,body[data-tool=hl
     <button data-tool="white" aria-pressed="false" title="끌어서 흰색으로 가리기">흰색 가리기</button>
     <button data-tool="hl" aria-pressed="false" title="끌어서 형광펜">형광펜</button>
     <button data-tool="pen" aria-pressed="false" title="펜으로 그리기">펜</button>
-    <button id="imgBtn" title="그림 넣기">그림</button><button id="sigBtn" title="서명·도장 (흰 배경 지우기·투명도)">서명·도장</button><button id="symBtn" title="특수문자">특수문자</button>
+    <button id="imgBtn" title="그림 넣기">그림</button><button id="sigBtn" title="서명·도장 (흰 배경 지우기·투명도)">서명·도장</button><button id="symBtn" title="특수문자">특수문자</button><span class="sep"></span><button data-ed="cut" title="잘라내기 (Ctrl+X)">잘라내기</button><button data-ed="copy" title="복사 (Ctrl+C)">복사</button><button data-ed="paste" title="붙여넣기 (Ctrl+V)">붙여넣기</button>
     <span class="sep"></span>
     <select id="fSize" title="글자 크기(pt)" aria-label="글자 크기"></select>
     <label class="colorbtn" title="글자·펜 색">가<i id="colorBar"></i><input type="color" id="fColor" value="#000000" aria-label="색"></label>
@@ -367,6 +367,24 @@ function insertFloat(sig){
   if(!base)return;const i=currentPageIndex(),vp=views[i];const k=Math.min(vp.width*.35/sig.w,vp.height*.2/sig.h,1);
   snapshot();addObj(i,{type:'img',x:(vp.width-sig.w*k)/2,y:(vp.height-sig.h*k)/2,w:sig.w*k,h:sig.h*k,src:sig.dataUrl,fmt:'png'});setTool('select');touch();
   toast('넣었습니다. 끌어서 옮기고 파란 점으로 크기를 바꾸세요.',5000);
+}
+let CLIPOBJ=null;
+async function editHook(c){
+  if(document.querySelector('.ob.txt.edit'))return false;
+  if(!base)return true;
+  if(c==='all'){toast('PDF에서는 개체를 하나씩 골라 주세요.');return true}
+  if(c==='copy'||c==='cut'){const[i,o]=findObj(selObj);if(!o){toast('복사할 개체(글자·그림·선)를 먼저 고르세요.');return true}
+    CLIPOBJ={o:JSON.parse(JSON.stringify(o)),at:Date.now()};if(o.type==='text'&&o.text)await clipWrite(o.text);CLIPOBJ.at=Date.now();
+    if(c==='cut')delSel();toast(c==='cut'?'잘라냈습니다.':'복사했습니다. 붙여넣기를 누르면 지금 보는 쪽에 들어갑니다.',4000);return true}
+  if(c==='paste'){
+    const i=currentPageIndex();snapshot();
+    if(CLIPOBJ&&CLIPOBJ.at>=CLIP.at){const o=JSON.parse(JSON.stringify(CLIPOBJ.o));delete o.id;const d=12;
+      if(o.pts)o.pts=o.pts.map(p=>Array.isArray(p)?[p[0]+d,p[1]+d]:Object.assign({},p,{x:p.x+d,y:p.y+d}));
+      if(o.x!=null){o.x+=d;o.y+=d}if(o.x1!=null){o.x1+=d;o.y1+=d;o.x2+=d;o.y2+=d}
+      CLIPOBJ.o=JSON.parse(JSON.stringify(o));addObj(i,o);touch();return true}
+    const t=await clipRead();if(!t){hist.pop();toast('붙여넣을 내용이 없습니다.');return true}
+    const vp=views[i],sz=+$('fSize').value;addObj(i,{type:'text',x:vp.width*.15,y:vp.height*.4,w:null,text:t,size:sz,color:$('fColor').value});touch();toast('글자를 넣었습니다. 끌어서 옮기세요.');return true}
+  return true;
 }
 function symHook(ch){
   const e=document.querySelector('.ob.txt.edit');
@@ -720,6 +738,31 @@ function showSigDialog(){
 }
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('#sigBtn');if(b&&!b.disabled)showSigDialog()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){const p=document.querySelector('.sympop');if(p)p.remove()}});
+/* ---------- 편집: 잘라내기·복사·붙여넣기·모두 선택 ---------- */
+let CLIP={t:'',at:0},LASTSEL=null;
+function selBox(n){n=n&&(n.nodeType===1?n:n.parentNode);return n&&n.closest?n.closest('.line,.ob.txt.edit'):null}
+function lineSel(){const s=getSelection();if(s.rangeCount){const r=s.getRangeAt(0),l=selBox(r.startContainer);if(l)return{l,r,s}}
+  if(LASTSEL&&LASTSEL.l.isConnected){s.removeAllRanges();s.addRange(LASTSEL.r);return{l:LASTSEL.l,r:LASTSEL.r,s}}return null}
+document.addEventListener('selectionchange',()=>{const s=getSelection();if(!s.rangeCount)return;const r=s.getRangeAt(0),l=selBox(r.startContainer);if(l)LASTSEL={l,r:r.cloneRange()}});
+document.addEventListener('copy',e=>{if(e.defaultPrevented)return;const t=getSelection().toString();if(t)CLIP={t,at:Date.now()}});
+document.addEventListener('cut',e=>{const t=getSelection().toString();if(t)CLIP={t,at:Date.now()}});
+async function clipWrite(t){CLIP={t,at:Date.now()};try{await navigator.clipboard.writeText(t)}catch(e){}}
+async function clipRead(){try{const t=await navigator.clipboard.readText();if(typeof t==='string'&&t)return t}catch(e){}return CLIP.t||''}
+async function editCmd(c){
+  if(typeof editHook==='function'&&(await editHook(c))!==false)return;
+  const x=lineSel();
+  if(!x)return toast('먼저 글자를 누르거나 골라 주세요.');
+  if(c==='all'){const r=document.createRange();r.selectNodeContents(x.l);x.s.removeAllRanges();x.s.addRange(r);return}
+  if(c==='copy'||c==='cut'){const t=x.s.toString();if(!t)return toast('먼저 글자를 골라 주세요.');await clipWrite(t);
+    if(c==='cut'){x.l.focus();x.s.removeAllRanges();x.s.addRange(x.r);document.execCommand('delete')}toast(c==='cut'?'잘라냈습니다.':'복사했습니다.');return}
+  if(c==='paste'){const saved=x.r.cloneRange();const t=await clipRead();
+    if(!t)return toast('붙여넣을 내용이 없습니다. 길게 눌러 나오는 "붙여넣기"나 Ctrl+V를 써 보세요.',5000);
+    x.l.focus();const s=getSelection();s.removeAllRanges();s.addRange(saved);
+    if(typeof pasteText==='function'&&x.l.classList.contains('line'))pasteText(x.l,t);else document.execCommand('insertText',false,t)}
+}
+document.addEventListener('pointerdown',e=>{if(e.target.closest('[data-ed]'))e.preventDefault()},true);
+document.addEventListener('mousedown',e=>{if(e.target.closest('[data-ed]'))e.preventDefault()},true);
+document.addEventListener('click',e=>{const b=e.target.closest('[data-ed]');if(b){e.preventDefault();editCmd(b.dataset.ed)}});
 async function deliver(blob,name){
   const dl=await Promise.race([dlP,new Promise(r=>setTimeout(()=>r(null),4000))]);
   if(dl){
@@ -760,6 +803,7 @@ document.addEventListener('keydown',e=>{
   if(!base)return;const editing=document.querySelector('.ob.txt.edit')||/INPUT|TEXTAREA|SELECT/.test(document.activeElement&&document.activeElement.tagName);
   if(e.key==='Escape'){finishText();select(null);return}
   if(editing)return;
+  if((e.ctrlKey||e.metaKey)&&/^[cxv]$/i.test(e.key)&&!getSelection().toString()){e.preventDefault();editCmd({c:'copy',x:'cut',v:'paste'}[e.key.toLowerCase()]);return}
   if((e.key==='Delete'||e.key==='Backspace')&&selObj!=null){e.preventDefault();delSel()}
   if((e.ctrlKey||e.metaKey)&&/^z$/i.test(e.key)){e.preventDefault();if(e.shiftKey)redoIt();else undoIt()}
   if((e.ctrlKey||e.metaKey)&&/^y$/i.test(e.key)){e.preventDefault();redoIt()}

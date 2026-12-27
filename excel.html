@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>문서 편집기</title>
 <meta name="claude:search" content="Excel(.xlsx) 통합문서를 브라우저에서 새로 만들거나 열어 칸 값과 수식을 고치고, 글꼴·색·배경·맞춤·표시 형식·병합·테두리를 바꾸고, 행과 열을 넣고 지운 뒤 다시 .xlsx로 저장하는 스프레드시트 편집기입니다. 시트 탭, 수식 입력줄, 찾아 바꾸기가 있는 엑셀 모양의 표 화면입니다.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-EC4C2iU5Dgd558K2stAFFfV+/3rxOxw01R9cH7FzZ8o='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-8QYxyVPWuwRHsBfQaZoRRU2O8FHIU52HqvvtiQcsv4g='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <style>
 /* VOICE: 조용하고 정확한 사무 도구. 장식 없이 종이와 글자에 집중.
@@ -133,7 +133,7 @@ table.grid{border-collapse:separate;border-spacing:0;table-layout:fixed;font:14.
       <option value="yyyy-mm-dd">날짜 2026-12-09</option><option value='yyyy"년" m"월" d"일"'>날짜 2026년 12월 9일</option><option value="@">텍스트</option>
     </select>
     <span class="sep"></span>
-    <button id="sigBtn" title="서명·도장 그림 넣기">서명·도장</button><button id="symBtn" title="특수문자">특수문자</button>
+    <button id="sigBtn" title="서명·도장 그림 넣기">서명·도장</button><button id="symBtn" title="특수문자">특수문자</button><span class="sep"></span><button data-ed="cut" title="잘라내기 (Ctrl+X)">잘라내기</button><button data-ed="copy" title="복사 (Ctrl+C)">복사</button><button data-ed="paste" title="붙여넣기 (Ctrl+V)">붙여넣기</button><button data-ed="all" title="내용 전체 선택">전체 선택</button>
     <button id="mergeBtn" title="고른 칸 합치기 / 풀기">병합</button>
     <button id="borderBtn" title="고른 칸에 테두리">테두리</button>
     <span class="sep"></span>
@@ -551,12 +551,43 @@ function toggleMerge(){
 }
 
 /* ---------- 복사·붙여넣기 ---------- */
-function copySel(e){
-  const n=norm(sel),rows=[];for(let r=n.r1;r<=n.r2;r++){const row=[];for(let c=n.c1;c<=n.c2;c++)row.push(display(ws.getRow(r).getCell(c)).replace(/[\t\n]/g,' '));rows.push(row.join('\t'))}
-  e.clipboardData.setData('text/plain',rows.join('\n'));e.preventDefault();
-}
+let XCLIP=null;
+function colN(a){let n=0;for(const ch of a)n=n*26+ch.charCodeAt(0)-64;return n}
+function colA(n){let s='';while(n>0){const m=(n-1)%26;s=String.fromCharCode(65+m)+s;n=(n-m-1)/26}return s}
+function shiftF(f,dr,dc){return f.replace(/("[^"]*")|(\$?)([A-Z]{1,3})(\$?)(\d+)(?![\d(A-Za-z_])/g,(m,q,d1,col,d2,row)=>q?q:(d1+(d1?col:colA(Math.max(1,colN(col)+dc)))+d2+(d2?row:Math.max(1,+row+dr))))}
+function selText(){const n=norm(sel),rows=[];XCLIP={n,cells:[]};
+  for(let r=n.r1;r<=n.r2;r++){const row=[];for(let c=n.c1;c<=n.c2;c++){const cell=ws.getRow(r).getCell(c);row.push({v:cell.value==null?null:JSON.parse(JSON.stringify(cell.value)),st:JSON.parse(JSON.stringify(cell.style||{}))})}XCLIP.cells.push(row)}
+  const t=_selText(n);XCLIP.t=t;return t}
+function _selText(n){const rows=[];for(let r=n.r1;r<=n.r2;r++){const row=[];for(let c=n.c1;c<=n.c2;c++)row.push(display(ws.getRow(r).getCell(c)).replace(/[\t\n]/g,' '));rows.push(row.join('\t'))}return rows.join('\n')}
+function copySel(e){const t=selText();e.clipboardData.setData('text/plain',t);CLIP={t,at:Date.now()};e.preventDefault()}
 function pasteSel(e){
-  const t=e.clipboardData.getData('text/plain');if(!t)return;e.preventDefault();
+  const t=e.clipboardData.getData('text/plain');if(!t)return;e.preventDefault();pasteCells(t);
+}
+function clearSel(){const log=[];eachSel((cell,r,c)=>{if(cell.value!=null){log.push({r,c,v:cell.value,f:cell.numFmt});cell.value=null}});if(log.length){undo.push(log);recalc();touch()}const n=norm(sel);repaint(n.r1,n.c1,n.r2,n.c2);select(sel.r1,sel.c1,sel.r2,sel.c2,true)}
+async function editHook(c){
+  if(!ws)return true;
+  if(editing){
+    const a=ed.selectionStart,b=ed.selectionEnd;
+    if(c==='all'){ed.focus();ed.select();return true}
+    if(c==='copy'||c==='cut'){const t=ed.value.slice(a,b);if(!t){toast('먼저 글자를 골라 주세요.');return true}await clipWrite(t);if(c==='cut'){ed.value=ed.value.slice(0,a)+ed.value.slice(b);ed.selectionStart=ed.selectionEnd=a;ed.dispatchEvent(new Event('input'))}ed.focus();return true}
+    if(c==='paste'){const t=await clipRead();if(!t){toast('붙여넣을 내용이 없습니다.');return true}ed.focus();ed.value=ed.value.slice(0,a)+t+ed.value.slice(b);ed.selectionStart=ed.selectionEnd=a+t.length;ed.dispatchEvent(new Event('input'));return true}
+  }
+  if(c==='all'){let R=1,C=1;ws.eachRow({includeEmpty:false},(row,r)=>row.eachCell({includeEmpty:false},(cell,cc)=>{if(cell.value!=null){R=Math.max(R,r);C=Math.max(C,cc)}}));select(1,1,R,C);return true}
+  if(c==='copy'||c==='cut'){await clipWrite(selText());if(c==='cut')clearSel();toast(c==='cut'?'잘라냈습니다.':'복사했습니다.');ed.focus({preventScroll:true});return true}
+  if(c==='paste'){const t=await clipRead();if(!t){toast('붙여넣을 내용이 없습니다.');return true}pasteCells(t);ed.focus({preventScroll:true});return true}
+  return true;
+}
+function pasteCells(t){
+  if(XCLIP&&XCLIP.t===t.replace(/\r/g,'')){
+    const dr=act.r-XCLIP.n.r1,dc=act.c-XCLIP.n.c1,log=[];
+    XCLIP.cells.forEach((row,i)=>row.forEach((x,j)=>{const r=act.r+i,c=act.c+j;if(r>MAXR||c>MAXC)return;const cell=ws.getRow(r).getCell(c);
+      log.push({r,c,v:cell.value,f:cell.numFmt});let v=x.v==null?null:JSON.parse(JSON.stringify(x.v));
+      if(v&&typeof v==='object'&&v.formula){v={formula:shiftF(v.formula,dr,dc)}}else if(v&&typeof v==='object'&&v.sharedFormula){v=v.result??null}
+      if(typeof v==='string'&&/^\d{4}-\d\d-\d\dT/.test(v))v=new Date(v);
+      cell.style=JSON.parse(JSON.stringify(x.st));cell.value=v}));
+    undo.push(log);recalc();const R=XCLIP.cells.length,C=XCLIP.cells[0].length;
+    if(act.r+R>nRows||act.c+C>nCols)drawGrid();else repaint(act.r,act.c,act.r+R-1,act.c+C-1);
+    select(act.r,act.c,act.r+R-1,act.c+C-1);touch();return}
   const rows=t.replace(/\r/g,'').replace(/\n$/,'').split('\n').map(r=>r.split('\t'));
   const log=[];rows.forEach((row,i)=>row.forEach((v,j)=>{const r=act.r+i,c=act.c+j;if(r<=MAXR&&c<=MAXC)setCell(r,c,v,log)}));
   undo.push(log);recalc();
@@ -870,6 +901,31 @@ function showSigDialog(){
 }
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('#sigBtn');if(b&&!b.disabled)showSigDialog()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){const p=document.querySelector('.sympop');if(p)p.remove()}});
+/* ---------- 편집: 잘라내기·복사·붙여넣기·모두 선택 ---------- */
+let CLIP={t:'',at:0},LASTSEL=null;
+function selBox(n){n=n&&(n.nodeType===1?n:n.parentNode);return n&&n.closest?n.closest('.line,.ob.txt.edit'):null}
+function lineSel(){const s=getSelection();if(s.rangeCount){const r=s.getRangeAt(0),l=selBox(r.startContainer);if(l)return{l,r,s}}
+  if(LASTSEL&&LASTSEL.l.isConnected){s.removeAllRanges();s.addRange(LASTSEL.r);return{l:LASTSEL.l,r:LASTSEL.r,s}}return null}
+document.addEventListener('selectionchange',()=>{const s=getSelection();if(!s.rangeCount)return;const r=s.getRangeAt(0),l=selBox(r.startContainer);if(l)LASTSEL={l,r:r.cloneRange()}});
+document.addEventListener('copy',e=>{if(e.defaultPrevented)return;const t=getSelection().toString();if(t)CLIP={t,at:Date.now()}});
+document.addEventListener('cut',e=>{const t=getSelection().toString();if(t)CLIP={t,at:Date.now()}});
+async function clipWrite(t){CLIP={t,at:Date.now()};try{await navigator.clipboard.writeText(t)}catch(e){}}
+async function clipRead(){try{const t=await navigator.clipboard.readText();if(typeof t==='string'&&t)return t}catch(e){}return CLIP.t||''}
+async function editCmd(c){
+  if(typeof editHook==='function'&&(await editHook(c))!==false)return;
+  const x=lineSel();
+  if(!x)return toast('먼저 글자를 누르거나 골라 주세요.');
+  if(c==='all'){const r=document.createRange();r.selectNodeContents(x.l);x.s.removeAllRanges();x.s.addRange(r);return}
+  if(c==='copy'||c==='cut'){const t=x.s.toString();if(!t)return toast('먼저 글자를 골라 주세요.');await clipWrite(t);
+    if(c==='cut'){x.l.focus();x.s.removeAllRanges();x.s.addRange(x.r);document.execCommand('delete')}toast(c==='cut'?'잘라냈습니다.':'복사했습니다.');return}
+  if(c==='paste'){const saved=x.r.cloneRange();const t=await clipRead();
+    if(!t)return toast('붙여넣을 내용이 없습니다. 길게 눌러 나오는 "붙여넣기"나 Ctrl+V를 써 보세요.',5000);
+    x.l.focus();const s=getSelection();s.removeAllRanges();s.addRange(saved);
+    if(typeof pasteText==='function'&&x.l.classList.contains('line'))pasteText(x.l,t);else document.execCommand('insertText',false,t)}
+}
+document.addEventListener('pointerdown',e=>{if(e.target.closest('[data-ed]'))e.preventDefault()},true);
+document.addEventListener('mousedown',e=>{if(e.target.closest('[data-ed]'))e.preventDefault()},true);
+document.addEventListener('click',e=>{const b=e.target.closest('[data-ed]');if(b){e.preventDefault();editCmd(b.dataset.ed)}});
 async function deliver(blob,name){
   const dl=await Promise.race([dlP,new Promise(r=>setTimeout(()=>r(null),4000))]);
   if(dl){
@@ -948,12 +1004,13 @@ ed.addEventListener('keydown',e=>{
   if(k==='Enter'){e.preventDefault();move(e.shiftKey?-1:1,0);return}
   if(k==='Tab'){e.preventDefault();move(0,e.shiftKey?-1:1);return}
   if(k==='F2'){e.preventDefault();startEdit();return}
-  if(k==='Delete'||k==='Backspace'){e.preventDefault();const log=[];eachSel((cell,r,c)=>{if(cell.value!=null){log.push({r,c,v:cell.value,f:cell.numFmt});cell.value=null}});if(log.length){undo.push(log);recalc();touch()}const n=norm(sel);repaint(n.r1,n.c1,n.r2,n.c2);select(sel.r1,sel.c1,sel.r2,sel.c2,true);return}
+  if(k==='Delete'||k==='Backspace'){e.preventDefault();clearSel();return}
 });
 ed.addEventListener('compositionstart',()=>{if(!editing){editing=true;ed.style.opacity='1';ed.style.pointerEvents='auto'}});
 ed.addEventListener('input',()=>{if(!editing){editing=true;ed.style.opacity='1';ed.style.pointerEvents='auto'}$('fx').value=ed.value;ed.style.width=Math.max(parseFloat(ed.style.width)||0,ed.scrollWidth+4)+'px'});
 ed.addEventListener('copy',e=>{if(!editing)copySel(e)});
 ed.addEventListener('paste',e=>{if(!editing)pasteSel(e)});
+ed.addEventListener('cut',e=>{if(!editing){copySel(e);clearSel()}});
 $('fx').addEventListener('keydown',e=>{if(e.isComposing)return;if(e.key==='Enter'){e.preventDefault();finishEdit(true,$('fx').value);move(1,0);ed.focus()}if(e.key==='Escape'){$('fx').value=editText(ws.getRow(act.r).getCell(act.c));ed.focus()}});
 const empty=$('empty');
 ['dragenter','dragover'].forEach(t=>window.addEventListener(t,e=>{if(e.dataTransfer&&[...e.dataTransfer.types].includes('Files')){e.preventDefault();empty.classList.add('over')}}));

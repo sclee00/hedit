@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>문서 편집기</title>
 <meta name="claude:search" content="한글 HWPX 문서를 브라우저에서 새로 만들거나 열어 글자, 글꼴, 크기, 굵게·기울임·밑줄, 글자색, 정렬, 줄간격을 고치고 표와 그림을 넣어 다시 HWPX로 저장하는 편집 도구입니다. 찾아 바꾸기와 양식의 {{이름}} 자리 채우기도 됩니다. 회색 책상 위 흰 종이와 위쪽 서식 도구 막대가 있는 워드프로세서 모양으로, 한컴오피스 없이 쓰는 한글 문서 편집기입니다.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-JYM+9b034VVvy5OVJ77LQAoSTnZY0FKlV7dSx6vbRTI='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-1MdD+fyNgaVJ06N26CCUh47uIPO7ljrGYTvth9YNx80='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <style>
 /* VOICE: 조용하고 정확한 사무 도구. 장식 없이 종이와 글자에 집중.
@@ -95,6 +95,7 @@ input[type=text],input[type=number]{width:100%;min-height:44px;font-size:16px;pa
     <button id="picBtn" title="그림 넣기">그림</button>
     <button id="sigBtn" title="서명·도장·워터마크를 원하는 자리에 넣기">서명·도장</button>
     <button id="symBtn" title="특수문자 넣기">특수문자</button>
+    <span class="sep"></span><button data-ed="cut" title="잘라내기 (Ctrl+X)">잘라내기</button><button data-ed="copy" title="복사 (Ctrl+C)">복사</button><button data-ed="paste" title="붙여넣기 (Ctrl+V)">붙여넣기</button><button data-ed="all" title="이 줄 전체 선택">전체 선택</button>
     <span class="sep"></span>
     <select id="fZoom" title="화면 배율" aria-label="화면 배율"><option value="fit">폭 맞춤</option><option value="0.5">50%</option><option value="0.75">75%</option><option value="1">100%</option><option value="1.25">125%</option><option value="1.5">150%</option></select>
     <span class="ctx" id="ctxTbl" hidden><span class="sep"></span><b>표</b>
@@ -1597,6 +1598,31 @@ function showSigDialog(){
 }
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('#sigBtn');if(b&&!b.disabled)showSigDialog()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){const p=document.querySelector('.sympop');if(p)p.remove()}});
+/* ---------- 편집: 잘라내기·복사·붙여넣기·모두 선택 ---------- */
+let CLIP={t:'',at:0},LASTSEL=null;
+function selBox(n){n=n&&(n.nodeType===1?n:n.parentNode);return n&&n.closest?n.closest('.line,.ob.txt.edit'):null}
+function lineSel(){const s=getSelection();if(s.rangeCount){const r=s.getRangeAt(0),l=selBox(r.startContainer);if(l)return{l,r,s}}
+  if(LASTSEL&&LASTSEL.l.isConnected){s.removeAllRanges();s.addRange(LASTSEL.r);return{l:LASTSEL.l,r:LASTSEL.r,s}}return null}
+document.addEventListener('selectionchange',()=>{const s=getSelection();if(!s.rangeCount)return;const r=s.getRangeAt(0),l=selBox(r.startContainer);if(l)LASTSEL={l,r:r.cloneRange()}});
+document.addEventListener('copy',e=>{if(e.defaultPrevented)return;const t=getSelection().toString();if(t)CLIP={t,at:Date.now()}});
+document.addEventListener('cut',e=>{const t=getSelection().toString();if(t)CLIP={t,at:Date.now()}});
+async function clipWrite(t){CLIP={t,at:Date.now()};try{await navigator.clipboard.writeText(t)}catch(e){}}
+async function clipRead(){try{const t=await navigator.clipboard.readText();if(typeof t==='string'&&t)return t}catch(e){}return CLIP.t||''}
+async function editCmd(c){
+  if(typeof editHook==='function'&&(await editHook(c))!==false)return;
+  const x=lineSel();
+  if(!x)return toast('먼저 글자를 누르거나 골라 주세요.');
+  if(c==='all'){const r=document.createRange();r.selectNodeContents(x.l);x.s.removeAllRanges();x.s.addRange(r);return}
+  if(c==='copy'||c==='cut'){const t=x.s.toString();if(!t)return toast('먼저 글자를 골라 주세요.');await clipWrite(t);
+    if(c==='cut'){x.l.focus();x.s.removeAllRanges();x.s.addRange(x.r);document.execCommand('delete')}toast(c==='cut'?'잘라냈습니다.':'복사했습니다.');return}
+  if(c==='paste'){const saved=x.r.cloneRange();const t=await clipRead();
+    if(!t)return toast('붙여넣을 내용이 없습니다. 길게 눌러 나오는 "붙여넣기"나 Ctrl+V를 써 보세요.',5000);
+    x.l.focus();const s=getSelection();s.removeAllRanges();s.addRange(saved);
+    if(typeof pasteText==='function'&&x.l.classList.contains('line'))pasteText(x.l,t);else document.execCommand('insertText',false,t)}
+}
+document.addEventListener('pointerdown',e=>{if(e.target.closest('[data-ed]'))e.preventDefault()},true);
+document.addEventListener('mousedown',e=>{if(e.target.closest('[data-ed]'))e.preventDefault()},true);
+document.addEventListener('click',e=>{const b=e.target.closest('[data-ed]');if(b){e.preventDefault();editCmd(b.dataset.ed)}});
 /*SHARED-END*/
 
 document.querySelectorAll('#fmt button,#fmt select,#fmt input').forEach(b=>b.disabled=true);
@@ -1657,9 +1683,17 @@ $('cmpClose').onclick=closePdf;
 paper.addEventListener('paste',e=>{
   const l=e.target.closest('.line');if(!l)return;e.preventDefault();
   const f=[...(e.clipboardData.files||[])].find(x=>/^image\//.test(x.type));if(f)return insertPic(f);
-  const t=(e.clipboardData.getData('text/plain')||'').replace(/\r\n|\r|\n/g,' ');
-  document.execCommand('insertText',false,t);
+  const t=e.clipboardData.getData('text/plain')||'';CLIP={t,at:Date.now()};pasteText(l,t);
 });
+function pasteText(l,t){
+  const parts=t.replace(/\r\n?/g,'\n').replace(/\n$/,'').split('\n');
+  if(parts.length>300&&!confirm(parts.length+'개 문단을 붙여넣습니다. 계속할까요?'))return;
+  document.execCommand('insertText',false,parts[0]);
+  for(let i=1;i<parts.length;i++){
+    const cur=selBox(getSelection().rangeCount?getSelection().getRangeAt(0).startContainer:null)||l;
+    if(!cur.classList.contains('line'))break;splitPara(cur);if(parts[i])document.execCommand('insertText',false,parts[i]);
+  }
+}
 paper.addEventListener('keydown',e=>{
   const l=e.target.closest('.line');if(!l)return;
   if((e.ctrlKey||e.metaKey)&&/^[biu]$/i.test(e.key)){e.preventDefault();const k={b:'bold',i:'italic',u:'underline'}[e.key.toLowerCase()];
