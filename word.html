@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>문서 편집기</title>
 <meta name="claude:search" content="Word(.docx) 문서를 브라우저에서 새로 만들거나 열어 글자, 글꼴, 크기, 굵게·기울임·밑줄, 글자색, 정렬, 줄 간격을 고치고 표와 그림을 넣어 다시 .docx로 저장하는 편집 도구입니다. 찾아 바꾸기, {{이름}} 자리 채우기, 쪽 나눔 보기, 원본 PDF 나란히 비교가 됩니다. 회색 책상 위 흰 종이와 서식 막대가 있는 워드프로세서 모양입니다.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-qrfoMklHOIH5+mnXjw5ivP1YCppH+FmivnSu7cArluk='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-L376MoPn5uO1vAA5TeB/57TNagWOYLNkHYj72TZAXc0='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <style>
 /* VOICE: 조용하고 정확한 사무 도구. 장식 없이 종이와 글자에 집중.
@@ -1574,7 +1574,69 @@ async function printPdf(){
   await new Promise(r=>setTimeout(r,250));
   try{window.print()}catch(e){done();toast('인쇄 창을 열 수 없습니다.')}
 }
-document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('#pdfBtn');if(b&&!b.disabled)printPdf()});
+/* 아이폰(특히 홈 화면 앱)은 인쇄 창이 안 뜨므로 쪽을 그림으로 떠서 PDF 파일을 직접 만든다 */
+function isIOS(){return /iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)}
+function loadVendor(name,sri){return new Promise((ok,no)=>{if(document.querySelector(`script[data-v="${name}"]`))return ok();const sc=document.createElement('script');sc.src='vendor/'+name;sc.integrity=sri;sc.crossOrigin='anonymous';sc.dataset.v=name;sc.onload=ok;sc.onerror=()=>no(new Error(name));document.head.appendChild(sc)})}
+let pdfBusy=false;
+async function makePdf(){
+  if(pdfBusy)return;pdfBusy=true;
+  const veil=document.createElement('div');veil.className='pdfveil';veil.textContent='PDF 만드는 중…';document.body.appendChild(veil);
+  let undoPrep=null;const caps=[];
+  try{
+    if(typeof pdfCanvases!=='function'&&!window.html2canvas)await loadVendor('html2canvas.min.js','sha384-ZZ1pncU3bQe8y31yfZdMFdSpttDoPmOZg2wguVK9almUodir1PghgT0eY7Mrty8H');
+    if(!window.PDFLib)await loadVendor('pdf-lib.min.js','sha384-weMABwrltA6jWR8DDe9Jp5blk+tZQh7ugpCsF3JwSA53WZM9/14PjS5LAJNHNjAI');
+    if(typeof commit==='function'){try{commit()}catch(e){}}
+    const custom=typeof pdfCanvases==='function';
+    if(!custom&&typeof beforePrint==='function')undoPrep=await beforePrint();
+    if(!custom)for(const st of document.querySelectorAll('style')){if(st.textContent.includes('@media print')){const c=document.createElement('style');c.textContent=st.textContent.replace(/@media print/g,'@media all').replace(/@media screen\{#xprint\{display:none\}\}/,'');document.head.appendChild(c);caps.push(c)}}
+    document.body.appendChild(veil);await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,120)));
+    const pdf=await PDFLib.PDFDocument.create();const sc=Math.min(2,Math.max(1.5,window.devicePixelRatio||1));
+    const jpg=async c=>pdf.embedJpg(await (await new Promise(r=>c.toBlob(r,'image/jpeg',.92))).arrayBuffer());
+    const addA4=async(cv,W)=>{ // 폭에 맞춰 A4로 잘라 넣기
+      const land=W>700,pw=land?841.89:595.28,ph=land?595.28:841.89,m=34,k=Math.min(1,(pw-2*m)/(W*.75)),sliceH=Math.floor((ph-2*m)/(.75*k)*sc);
+      for(let y=0;y<cv.height;y+=sliceH){const h=Math.min(sliceH,cv.height-y),c2=document.createElement('canvas');c2.width=cv.width;c2.height=h;const g2=c2.getContext('2d');g2.fillStyle='#fff';g2.fillRect(0,0,c2.width,h);g2.drawImage(cv,0,y,cv.width,h,0,0,cv.width,h);
+        const img=await jpg(c2);const pg=pdf.addPage([pw,ph]);pg.drawImage(img,{x:m,y:ph-m-h/sc*.75*k,width:cv.width/sc*.75*k,height:h/sc*.75*k})}};
+    if(custom){
+      const list=await pdfCanvases(sc);if(!list.length)throw new Error('내용 없음');
+      for(const it of list)await addA4(it.canvas,it.w);
+    }else{
+      const els=[...document.querySelectorAll('#paper > .page, .slides .slide')].filter(e=>e.offsetWidth>0);
+      if(!els.length)throw new Error('쪽 없음');
+      for(let i=0;i<els.length;i++){
+        veil.textContent=`PDF 만드는 중… ${i+1}/${els.length}`;
+        const el=els[i],cv=await html2canvas(el,{scale:sc,backgroundColor:'#ffffff',logging:false,useCORS:false,ignoreElements:n=>n.classList&&(n.classList.contains('hd')||n.classList.contains('pdfveil'))});
+        const W=el.offsetWidth,H=el.offsetHeight;const img=await jpg(cv);const pg=pdf.addPage([W*.75,H*.75]);pg.drawImage(img,{x:0,y:0,width:W*.75,height:H*.75});
+      }
+    }
+    const bytes=await pdf.save(),base=(typeof fname==='string'&&fname?fname:'문서').replace(/\.[^.]+$/,'')||'문서';
+    caps.forEach(c=>c.remove());caps.length=0;if(typeof undoPrep==='function'){undoPrep();undoPrep=null}veil.remove();
+    showPdfReady(new Blob([bytes],{type:'application/pdf'}),base+'.pdf');
+  }catch(e){toast('PDF를 만들지 못했습니다: '+(e&&e.message||e),6000)}
+  finally{caps.forEach(c=>c.remove());if(typeof undoPrep==='function')undoPrep();veil.remove();pdfBusy=false}
+}
+function showPdfReady(blob,name){
+  document.querySelector('.sigpop.pdfready')?.remove();
+  const p=document.createElement('div');p.className='sigpop pdfready';p.setAttribute('role','dialog');p.style.cssText='position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.35);display:grid;place-items:center;padding:16px';
+  const kb=Math.round(blob.size/1024);
+  p.innerHTML='<div style="background:var(--bar);color:var(--ink);border-radius:14px;padding:16px;width:min(420px,100%);box-shadow:0 16px 40px rgba(0,0,0,.3);font-size:15px"><strong style="font-size:17px">PDF가 준비됐습니다</strong><p class="pr"></p><div class="row"><button class="primary" data-a="share">공유·파일에 저장</button><button data-a="dl">내려받기</button><button data-a="x">닫기</button></div></div>';
+  p.querySelector('.pr').textContent=`${name} (${kb.toLocaleString()} KB) — 글자는 그림으로 들어가 검색·복사는 안 됩니다.`;
+  const file=new File([blob],name,{type:'application/pdf'});
+  const canShare=navigator.canShare&&navigator.canShare({files:[file]});
+  if(!canShare)p.querySelector('[data-a=share]').remove();
+  p.onclick=async e=>{const a=e.target.dataset&&e.target.dataset.a;if(!a)return;
+    if(a==='share'){try{await navigator.share({files:[file],title:name})}catch(err){if(err&&err.name!=='AbortError')toast('공유하지 못했습니다.')}return}
+    if(a==='dl'){
+      const dl=typeof dlP!=='undefined'?await Promise.race([dlP,new Promise(r=>setTimeout(()=>r(null),3000))]):null;
+      if(dl){try{await dl.save({filename:name,data:blob});toast('저장했습니다: '+name)}catch(err){toast(err&&err.code==='declined'?'저장을 취소했습니다.':'저장하지 못했습니다.')}return}
+      const u=URL.createObjectURL(blob),x=document.createElement('a');x.href=u;x.download=name;document.body.appendChild(x);x.click();x.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);toast('내려받기를 시작했습니다: '+name);return}
+    p.remove()};
+  p.addEventListener('click',e=>{if(e.target===p)p.remove()});
+  document.body.appendChild(p);
+}
+(function(){const st=document.createElement('style');st.textContent='.pdfveil{position:fixed;inset:0;z-index:9999;background:rgba(255,255,255,.85);display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:600;color:#222}.pdfready p{margin:8px 0 12px;font-size:13px;color:#555}.pdfready .row{display:flex;gap:8px;flex-wrap:wrap}';document.head.appendChild(st)})();
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('#pdfBtn');if(!b||b.disabled)return;
+  const standalone=navigator.standalone||matchMedia('(display-mode: standalone)').matches;
+  if(isIOS()||standalone||(window.claude&&window.claude.use))makePdf();else printPdf()});
 
 /* ---------- 서명·도장 그림 준비 ---------- */
 function showSigDialog(){
