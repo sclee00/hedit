@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>문서 편집기</title>
 <meta name="claude:search" content="한글 HWPX 문서를 브라우저에서 새로 만들거나 열어 글자, 글꼴, 크기, 굵게·기울임·밑줄, 글자색, 정렬, 줄간격을 고치고 표와 그림을 넣어 다시 HWPX로 저장하는 편집 도구입니다. 찾아 바꾸기와 양식의 {{이름}} 자리 채우기도 됩니다. 회색 책상 위 흰 종이와 위쪽 서식 도구 막대가 있는 워드프로세서 모양으로, 한컴오피스 없이 쓰는 한글 문서 편집기입니다.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-zkvsyiOUToLxGLkTA4VLgHJJvMBFzlpKzx5wOVgyKt8='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-LM3s0eXzBVuWxv0tvnvC3FIh4jJeHrbntJ1eLIsbnlE='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <style>
 /* VOICE: 조용하고 정확한 사무 도구. 장식 없이 종이와 글자에 집중.
@@ -599,7 +599,7 @@ function layout(){
   const ae=document.activeElement,al=ae&&ae.classList&&ae.classList.contains('line')?ae:null;
   let off=null;const sel=getSelection();
   if(al&&sel.rangeCount&&al.contains(sel.anchorNode))off=lineOffset(al,sel.anchorNode,sel.anchorOffset);
-  numberParas();fixTabs(paper);fitLines(paper);
+  numberParas();if(typeof fixTabs==='function'){fixTabs(paper);fitLines(paper)}
   let total=0;
   sections.forEach((s,i)=>{
     const pages=[...paper.querySelectorAll(`:scope > .page[data-sec="${i}"]`)];
@@ -1613,6 +1613,70 @@ async function printPdf(){
   await new Promise(r=>setTimeout(r,250));
   try{window.print()}catch(e){done();toast('인쇄 창을 열 수 없습니다.')}
 }
+/* 실제 화면에 배치된 위치를 읽어 캔버스에 직접 그린다 (Safari에서 html2canvas가 표 너비를 다르게 잡는 문제 회피) */
+function paintDom(root,sc){
+  const R=root.getBoundingClientRect(),k=R.width/(root.offsetWidth||R.width)||1,W=root.offsetWidth,H=root.offsetHeight;
+  const cv=document.createElement('canvas');cv.width=Math.ceil(W*sc);cv.height=Math.ceil(H*sc);const g=cv.getContext('2d');
+  g.scale(sc/k,sc/k);g.translate(-R.left,-R.top);g.fillStyle='#fff';g.fillRect(R.left,R.top,R.width,R.height);
+  const vis=el=>{for(let e=el;e&&e!==root.parentNode;e=e.parentElement){const cs=getComputedStyle(e);if(cs.display==='none'||cs.visibility==='hidden'||+cs.opacity===0)return false}return true};
+  const skipEl=e=>e.classList&&(e.classList.contains('hd')||e.classList.contains('pdfveil')||(e.classList.contains('chip')&&!e.classList.contains('sym')&&!e.classList.contains('obj')&&!e.classList.contains('brk')));
+  const isTr=c=>!c||c==='transparent'||/rgba\(.*,\s*0\)$/.test(c);
+  const els=[root,...root.querySelectorAll('*')];
+  // 1) 바탕·테두리 (뒤에 깔린 그림 포함, 문서 순서)
+  const behind=[],front=[];
+  for(const e of els){
+    if(skipEl(e)||e.closest('.chip:not(.sym):not(.obj):not(.brk)')&&e!==root)continue;
+    const cs=getComputedStyle(e);if(cs.display==='none'||cs.visibility==='hidden')continue;
+    const r=e.getBoundingClientRect();if(r.width<=0||r.height<=0)continue;
+    if(e.closest('.flt')){(e.closest('.flt.behind')?behind:front).push(e);continue}
+    if(e!==root&&!isTr(cs.backgroundColor)){g.fillStyle=cs.backgroundColor;g.fillRect(r.left,r.top,r.width,r.height)}
+    if(/gradient/.test(cs.backgroundImage)){const m=cs.backgroundImage.match(/rgba?\([^)]*\)|#[0-9a-f]{3,6}/gi);if(m&&m.length>1){const gr=g.createLinearGradient(r.left,r.top,r.left,r.bottom);m.forEach((c,i)=>gr.addColorStop(i/(m.length-1),c));g.fillStyle=gr;g.fillRect(r.left,r.top,r.width,r.height)}}
+    for(const[sd,x1,y1,x2,y2,horiz]of[['Top',r.left,r.top,r.right,r.top,1],['Bottom',r.left,r.bottom,r.right,r.bottom,1],['Left',r.left,r.top,r.left,r.bottom,0],['Right',r.right,r.top,r.right,r.bottom,0]]){
+      const bw=parseFloat(cs['border'+sd+'Width'])*k,bs=cs['border'+sd+'Style'],bc=cs['border'+sd+'Color'];
+      if(!bw||bs==='none'||bs==='hidden'||isTr(bc))continue;
+      g.strokeStyle=bc;g.setLineDash(bs==='dashed'?[3*bw+2,2*bw+1]:bs==='dotted'?[bw,bw*1.5]:[]);
+      const o=(sd==='Top'||sd==='Left'?1:-1)*bw/2;
+      if(bs==='double'&&bw>=3){const t=bw/3;g.lineWidth=t;for(const d of[-bw/2+t/2,bw/2-t/2]){g.beginPath();if(horiz){g.moveTo(x1,y1+o+d);g.lineTo(x2,y2+o+d)}else{g.moveTo(x1+o+d,y1);g.lineTo(x2+o+d,y2)}g.stroke()}continue}
+      g.lineWidth=bw;g.beginPath();if(horiz){g.moveTo(x1,y1+o);g.lineTo(x2,y2+o)}else{g.moveTo(x1+o,y1);g.lineTo(x2+o,y2)}g.stroke()}
+  }
+  g.setLineDash([]);
+  const drawImgs=list=>{for(const e of list){if(e.tagName!=='IMG'&&e.tagName!=='CANVAS')continue;const r=e.getBoundingClientRect(),cs=getComputedStyle(e);
+    try{g.save();g.globalAlpha=+cs.opacity||1;g.drawImage(e,r.left,r.top,r.width,r.height);g.restore()}catch(err){g.restore()}}};
+  drawImgs(behind);
+  // 2) 그림
+  drawImgs(els.filter(e=>(e.tagName==='IMG'||e.tagName==='CANVAS')&&!e.closest('.flt')&&!skipEl(e)&&vis(e)));
+  // 3) 글자: 실제 글자 위치에 한 글자씩
+  const rg=document.createRange(),tw=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;
+  while(n=tw.nextNode()){
+    const pe=n.parentElement;if(!pe||!n.nodeValue)continue;
+    if(pe.closest('.chip:not(.sym):not(.obj):not(.brk),.hd,.pdfveil,script,style'))continue;
+    const cs=getComputedStyle(pe);if(isTr(cs.color)||!vis(pe))continue;
+    g.font=`${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;g.fillStyle=cs.color;g.textBaseline='alphabetic';
+    const deco=cs.textDecorationLine||'',dc=isTr(cs.textDecorationColor)?cs.color:cs.textDecorationColor,fs=parseFloat(cs.fontSize)*k;
+    const txt=n.nodeValue;let segStart=null;
+    for(let i=0;i<txt.length;i++){
+      let j=i+1;const c=txt.charCodeAt(i);if(c>=0xD800&&c<=0xDBFF)j++;
+      const ch=txt.slice(i,j);rg.setStart(n,i);rg.setEnd(n,j);const rs=rg.getClientRects();const q=rs[rs.length-1];
+      if(!q||q.width===0&&q.height===0){i=j-1;continue}
+      if(ch.trim()){const m=g.measureText(ch),asc=m.fontBoundingBoxAscent||fs*.88,desc=m.fontBoundingBoxDescent||fs*.12,hh=asc+desc;
+        const base=q.top+(q.height-hh)/2+asc;g.save();g.translate(q.left,base);g.scale(k,k);g.fillText(ch,0,0);g.restore();
+        if(/underline|line-through|overline/.test(deco)){g.fillStyle=dc;const lw=Math.max(.7,fs/16);
+          if(/underline/.test(deco))g.fillRect(q.left,base+desc*.45,q.width,lw);if(/line-through/.test(deco))g.fillRect(q.left,base-fs*.3,q.width,lw);if(/overline/.test(deco))g.fillRect(q.left,q.top,q.width,lw);g.fillStyle=cs.color}}
+      else if(/underline/.test(deco)&&q.width>0){g.fillStyle=dc;const m=g.measureText('가');g.fillRect(q.left,q.top+(q.height-(m.fontBoundingBoxAscent+m.fontBoundingBoxDescent||fs))/2+(m.fontBoundingBoxAscent||fs*.88)+(m.fontBoundingBoxDescent||fs*.12)*.45,q.width,Math.max(.7,fs/16));g.fillStyle=cs.color}
+      i=j-1;
+    }
+  }
+  // 4) 글머리표 (::before)
+  for(const l of root.querySelectorAll('.line[data-bul]')){if(!vis(l))continue;const b=l.dataset.bul;if(!b||!b.trim())continue;
+    const cs=getComputedStyle(l,'::before');const tn=document.createTreeWalker(l,NodeFilter.SHOW_TEXT).nextNode();
+    const lr=l.getBoundingClientRect();let x=lr.left+parseFloat(getComputedStyle(l).paddingLeft)*k,top=lr.top,hgt=parseFloat(cs.lineHeight)*k||lr.height;
+    g.font=`${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;g.fillStyle=cs.color;const m=g.measureText(b);
+    if(tn&&tn.nodeValue){rg.setStart(tn,0);rg.setEnd(tn,1);const q=rg.getClientRects()[0];if(q){x=q.left-m.width*k;top=q.top;hgt=q.height}}
+    const asc=m.fontBoundingBoxAscent||parseFloat(cs.fontSize)*.88,desc=m.fontBoundingBoxDescent||parseFloat(cs.fontSize)*.12;
+    g.save();g.translate(x,top+(hgt-(asc+desc)*k)/2+asc*k);g.scale(k,k);g.fillText(b,0,0);g.restore()}
+  drawImgs(front);
+  return cv;
+}
 /* 아이폰(특히 홈 화면 앱)은 인쇄 창이 안 뜨므로 쪽을 그림으로 떠서 PDF 파일을 직접 만든다 */
 function isIOS(){return /iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)}
 function loadVendor(name,sri){return new Promise((ok,no)=>{if(document.querySelector(`script[data-v="${name}"]`))return ok();const sc=document.createElement('script');sc.src='vendor/'+name;sc.integrity=sri;sc.crossOrigin='anonymous';sc.dataset.v=name;sc.onload=ok;sc.onerror=()=>no(new Error(name));document.head.appendChild(sc)})}
@@ -1643,7 +1707,7 @@ async function makePdf(){
       if(!els.length)throw new Error('쪽 없음');
       for(let i=0;i<els.length;i++){
         veil.textContent=`PDF 만드는 중… ${i+1}/${els.length}`;
-        const el=els[i],cv=await html2canvas(el,{scale:sc,backgroundColor:'#ffffff',logging:false,useCORS:false,ignoreElements:n=>n.classList&&(n.classList.contains('hd')||n.classList.contains('pdfveil'))});
+        const el=els[i],cv=el.classList.contains('page')?paintDom(el,sc):await html2canvas(el,{scale:sc,backgroundColor:'#ffffff',logging:false,useCORS:false,ignoreElements:n=>n.classList&&(n.classList.contains('hd')||n.classList.contains('pdfveil'))});
         const W=el.offsetWidth,H=el.offsetHeight;const img=await jpg(cv);const pg=pdf.addPage([W*.75,H*.75]);pg.drawImage(img,{x:0,y:0,width:W*.75,height:H*.75});
       }
     }
