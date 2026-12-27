@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>문서 편집기</title>
 <meta name="claude:search" content="Word(.docx) 문서를 브라우저에서 새로 만들거나 열어 글자, 글꼴, 크기, 굵게·기울임·밑줄, 글자색, 정렬, 줄 간격을 고치고 표와 그림을 넣어 다시 .docx로 저장하는 편집 도구입니다. 찾아 바꾸기, {{이름}} 자리 채우기, 쪽 나눔 보기, 원본 PDF 나란히 비교가 됩니다. 회색 책상 위 흰 종이와 서식 막대가 있는 워드프로세서 모양입니다.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-G5NC0CTc5oAcg1+/pFpp+hdSTPnGVmGeZXYKmy7kNeA='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-qrfoMklHOIH5+mnXjw5ivP1YCppH+FmivnSu7cArluk='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <style>
 /* VOICE: 조용하고 정확한 사무 도구. 장식 없이 종이와 글자에 집중.
@@ -1569,7 +1569,8 @@ async function printPdf(){
   let undoPrep=null;if(typeof beforePrint==='function')undoPrep=await beforePrint();
   const done=()=>{window.removeEventListener('afterprint',done);if(typeof undoPrep==='function')undoPrep()};
   window.addEventListener('afterprint',done);
-  toast('인쇄 창에서 대상(프린터)을 "PDF로 저장"으로 고르세요.',6000);
+  const ios=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  toast(ios?'인쇄 옵션 화면 위쪽의 공유 단추(□↑)를 누르고 "파일에 저장"을 고르세요.':'인쇄 창에서 대상(프린터)을 "PDF로 저장"으로 고르세요.',8000);
   await new Promise(r=>setTimeout(r,250));
   try{window.print()}catch(e){done();toast('인쇄 창을 열 수 없습니다.')}
 }
