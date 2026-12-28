@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>문서 편집기</title>
 <meta name="claude:search" content="한글 HWPX 문서를 브라우저에서 새로 만들거나 열어 글자, 글꼴, 크기, 굵게·기울임·밑줄, 글자색, 정렬, 줄간격을 고치고 표와 그림을 넣어 다시 HWPX로 저장하는 편집 도구입니다. 찾아 바꾸기와 양식의 {{이름}} 자리 채우기도 됩니다. 회색 책상 위 흰 종이와 위쪽 서식 도구 막대가 있는 워드프로세서 모양으로, 한컴오피스 없이 쓰는 한글 문서 편집기입니다.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-LM3s0eXzBVuWxv0tvnvC3FIh4jJeHrbntJ1eLIsbnlE='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-JxJzdbepaU/p0cnhI3OhvprkZGXltt3NerxMqVIjiwI='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <style>
 /* VOICE: 조용하고 정확한 사무 도구. 장식 없이 종이와 글자에 집중.
@@ -1233,13 +1233,15 @@ function pageInView(){
 /* 그림을 바로 위 문단에 붙이고 그 문단 기준 위치로 저장 — 한컴과 쪽 나눔이 달라도 글과 함께 움직임 */
 function reanchor(pic,pg,x,y){
   const g=sections[+pg.dataset.sec].geo,pr=pg.getBoundingClientRect(),k=pr.width/g.W||1;
-  const ws=[...pg.querySelectorAll(':scope > .pc > .para')].filter(w=>w._p&&w._p.localName==='p');if(!ws.length)return false;
-  let best=ws[0],bt=(ws[0].getBoundingClientRect().top-pr.top)/k;
-  for(const w of ws){const t=(w.getBoundingClientRect().top-pr.top)/k;if(t<=y+1){best=w;bt=t}else break}
+  const all=[...pg.querySelectorAll(':scope > .pc > .para')].filter(w=>w._p&&w._p.localName==='p');if(!all.length)return false;
+  // 표·글상자가 든 문단을 기준으로 삼으면 한글이 그림을 엉뚱한 곳(쪽 밖)에 놓으므로, 글만 있는 문단만 기준으로 쓴다
+  let best=null,bt=0;
+  for(const w of all){const t=(w.getBoundingClientRect().top-pr.top)/k;if(t>y+1)break;if(!w.querySelector('.tblwrap,.box,.picblock,table'))best=w,bt=t}
+  const usePara=!!best;if(!best){best=all[0];bt=0}
   const np=best._p,oldP=up(pic,'p');
   if(np!==oldP){const run=pic.parentNode,nr=run.cloneNode(false);run.removeChild(pic);nr.appendChild(pic);if(!run.children.length&&kids(oldP,'run').length>1)run.remove();np.insertBefore(nr,kid(np,'linesegarray')||null);rerender(oldP);rerender(np)}
   const pos=kid(pic,'pos');
-  pos.setAttribute('horzRelTo','PAPER');pos.setAttribute('vertRelTo','PARA');pos.setAttribute('horzAlign','LEFT');pos.setAttribute('vertAlign','TOP');pos.setAttribute('flowWithText','0');
+  pos.setAttribute('horzRelTo','PAPER');pos.setAttribute('vertRelTo',usePara?'PARA':'PAPER');pos.setAttribute('horzAlign','LEFT');pos.setAttribute('vertAlign','TOP');pos.setAttribute('flowWithText','0');
   pos.setAttribute('horzOffset',Math.round(Math.max(0,x)*PX));pos.setAttribute('vertOffset',Math.round(Math.max(0,y-bt)*PX));
   return true;
 }
